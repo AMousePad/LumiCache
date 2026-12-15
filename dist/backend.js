@@ -3977,7 +3977,7 @@ var init_service = __esm(() => {
 });
 
 // spindle.json
-var version = "0.1.8";
+var version = "1.0.0-rc.1";
 var init_spindle = () => {};
 
 // src/agent-docs.ts
