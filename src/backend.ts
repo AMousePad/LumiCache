@@ -39,17 +39,17 @@ function settings(user: string): Promise<Settings> {
   }
   return current;
 }
-const scopedRpc = !!spindle.host.capabilities["account-scoped-rpc-pool-v1"];
+if (!spindle.host.capabilities["account-scoped-rpc-pool-v1"]) throw new Error("LumiCache requires account-scoped Shared RPC. Update Lumiverse.");
 const registered = new Set<string>();
 const noAccount = (error: unknown) => errorText(error).includes("Shared RPC requires an account context");
 /** Spindle selects the account from the current callback. Startup only reaches the owner. */
 function registerRpc(user?: string) {
-  if (user && (!scopedRpc || registered.has(user))) return;
+  if (user && registered.has(user)) return;
   try {
     spindle.rpcPool.sync("status", { version: 1 }, { requires: [] });
     // Allow discovery at startup. Wait for a host-supplied user before serving private data.
-    agent.register(scopedRpc ? user ?? null : undefined);
-    if (user || !scopedRpc) new CatBridge(spindle, guard, settings, plannedBreakEpoch).register(user);
+    agent.register(user ?? null);
+    if (user) new CatBridge(spindle, guard, settings, plannedBreakEpoch).register(user);
     if (user) registered.add(user);
   } catch (error) {
     // A system worker has no Shared RPC account. Native monitoring still works.
@@ -65,10 +65,11 @@ async function readLumiBooks<T>(endpoint: string): Promise<T | null> {
     throw error;
   }
 }
-/** Null while Cache Friendly mode is off, so the timed refresh works again and the switch itself reads as planned. */
-async function plannedBreakEpoch(user: string, chatId: string): Promise<string | null> {
+/** Only an explicit false confirms a switch off. The account's endpoints can be absent during startup. */
+async function plannedBreakEpoch(user: string, chatId: string): Promise<string | null | undefined> {
   const mode = await readLumiBooks<{ cacheFriendly?: unknown; codexEnabled?: unknown }>(cacheModeEndpoint(user));
-  if (mode?.cacheFriendly !== true) return null;
+  if (typeof mode?.cacheFriendly !== "boolean") return undefined;
+  if (!mode.cacheFriendly) return null;
   const chat = await readLumiBooks<{ epoch?: unknown }>(`lumi_books.cache_epoch.${chatId}`);
   return `${mode.codexEnabled === false ? "no-codex" : "codex"}:${typeof chat?.epoch === "string" ? chat.epoch : ""}`;
 }
@@ -87,7 +88,10 @@ function text(value: unknown): string {
 }
 if (!spindle.host.capabilities["interceptor-context-v1"]) throw new Error("LumiCache requires a Lumiverse build with bound interceptor context.");
 if (!spindle.host.capabilities["uuid-v1"]) throw new Error("LumiCache requires a Lumiverse build with Spindle UUID support.");
-spindle.on("CHAT_SWITCHED", (_, user) => { if (user) registerRpc(user); });
+// CAT can take over a send before the native interceptor runs.
+for (const name of ["CHAT_SWITCHED", "CHAT_CREATED", "MESSAGE_SENT"] as const) {
+  spindle.on(name, (_, user) => { if (user) registerRpc(user); });
+}
 spindle.on("CHAT_DELETED", (event, user) => {
   const id = (event as { id?: unknown } | null)?.id;
   if (user && typeof id === "string") { guard.forget(user, id); autoRefresh.cancel(user, id); }

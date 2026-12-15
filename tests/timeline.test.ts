@@ -162,6 +162,15 @@ test("a mode that publishes while LumiBooks starts up does not raise a false war
   } } } as unknown as Pick<SpindleAPI, "rpcPool">;
   expect(await memoryFinding(api, "user", 0)).toEqual([]);
 });
+test("Health retries when both LumiBooks endpoints start late for this account", async () => {
+  let ready = false;
+  const api = { rpcPool: { read: async (endpoint: string) => {
+    if (ready && endpoint === cacheModeEndpoint("guest")) return { cacheFriendly: true };
+    ready = true;
+    throw new Error("not registered");
+  } } } as unknown as Pick<SpindleAPI, "rpcPool">;
+  expect(await memoryFinding(api, "guest", 0)).toEqual([]);
+});
 test("the LumiBooks finding links out safely", async () => {
   const [finding] = await memoryFinding(pool({}), "user", 0);
   const root = renderFindings([finding], new Set(["Context", "Context/History overflow"]));

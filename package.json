@@ -6,7 +6,7 @@
   "license": "AGPL-3.0-only",
   "packageManager": "bun@1.4.4",
   "scripts": {
-    "build": "bun run typecheck && bun build src/backend.ts --outfile dist/backend.js --target bun && bun build src/frontend.ts --outfile dist/frontend.js --target browser",
+    "build": "bun run typecheck && bun build src/host-backend.ts --outfile dist/backend.js --target bun && bun build src/host-frontend.ts --outfile dist/frontend.js --target browser",
     "typecheck": "tsc --noEmit",
     "test": "bun test ./tests",
     "test:host": "bun scripts/test-host.ts",

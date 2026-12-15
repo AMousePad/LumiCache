@@ -17,8 +17,8 @@ function fixture() {
     } } as unknown as SpindleAPI;
   const guard = new Guard(() => {}), prompts = new PromptStore();
   const health = { cancel: (...args: any[]) => cancellations.push(args) } as unknown as HealthService;
-  const bridge = new AgentBridge(api, guard, health, prompts); bridge.register();
-  const call = (action: string, extra: Record<string, unknown> = {}) => bridge.request("lumiagent", { op: "cache", userId: "user", action, ...extra }) as Promise<any>;
+  const bridge = new AgentBridge(api, guard, health, prompts); bridge.register("user");
+  const call = (action: string, extra: Record<string, unknown> = {}) => bridge.request("lumiagent", { op: "cache", userId: "user", action, ...extra }, String(extra.userId ?? "user")) as Promise<any>;
   const start = async (kind = "audit", callId: string = crypto.randomUUID()) => call("start", { chatId: "chat", kind, callId });
   const report: HealthReport = { chatId: "chat", at: Date.now(), preset: "Fixture", model: "model", provider: "custom", findings: [], blocksScanned: 1, entriesScanned: 0 };
   return { bridge, guard, prompts, sent, cancellations, call, start, report, policy: () => policy,
@@ -31,7 +31,7 @@ test("bridge pins the attested caller, declares only its required permissions an
   await expect(f.call("live", { chatId: "chat", userId: "foreign" })).rejects.toThrow("unavailable");
   await expect(f.call("decide", { allow: true })).rejects.toThrow("cannot approve");
   await expect(f.call("clear", { chatId: "chat" })).rejects.toThrow("cannot approve");
-  expect(await f.bridge.request("lumiagent", { op: "write_field", userId: "user" })).toMatchObject({ ok: false });
+  expect(await f.bridge.request("lumiagent", { op: "write_field", userId: "user" }, "user")).toMatchObject({ ok: false });
 });
 test("guide discovery stays compact and topics are readable without a chat or diagnostic browser", async () => {
   const f = fixture(), surfaceId = "lumicache_docs";

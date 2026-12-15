@@ -18,7 +18,7 @@ interface Pending {
 export class Guard {
   private chats = new Map<string, ChatState>();
   private pending = new Map<string, Pending>();
-  private candidates = new Map<string, { key: string; userId: string; check: Check; retained: ReturnType<typeof retain>; refresh: boolean; epoch: string | null; connection?: string; alarming: boolean; releasedThrough: number }>();
+  private candidates = new Map<string, { key: string; userId: string; check: Check; retained: ReturnType<typeof retain>; refresh: boolean; epoch?: string | null; connection?: string; alarming: boolean; releasedThrough: number }>();
   private released = new Map<string, Map<string, number>>();
   private releaseCount = 0;
   constructor(private onChange: (user: string, chatId: string, session?: string) => void, private countTokens?: TokenCounter,
@@ -132,7 +132,7 @@ export class Guard {
     pending.settle(allow);
   }
   /** A changed epoch is a break another extension planned, so it replaces the timed refresh. */
-  async inspect(messages: LlmMessageDTO[], context: InspectionContext, settings: Settings, epoch: string | null = null): Promise<LlmMessageDTO[]> {
+  async inspect(messages: LlmMessageDTO[], context: InspectionContext, settings: Settings, epoch?: string | null): Promise<LlmMessageDTO[]> {
     if (context.isDryRun || settings.mode === "off") return messages;
     context.signal.throwIfAborted();
     const state = this.state(context.userId, context.chatId, context.scope);
@@ -154,9 +154,12 @@ export class Guard {
     }
     const releasedThrough = this.releaseCount;
     const incoming = snapshot(messages, context);
-    const epochChanged = epoch !== (state.epoch ?? null);
-    const planned = !!state.baseline && epoch !== null && epochChanged;
-    const refresh = !!state.baseline && (epochChanged || epoch === null && config.forceConsistency && config.refreshEnabled && state.replies >= config.refreshEvery);
+    // A worker restart drops the per-chat timestamp. Neither losing that timestamp
+    // nor discovering an account's mode for the first time authorizes a changed prompt.
+    if (epoch?.endsWith(":") && state.epoch?.startsWith(epoch)) epoch = state.epoch;
+    const epochChanged = epoch !== undefined && state.epoch !== undefined && epoch !== state.epoch;
+    const planned = !!state.baseline && epoch != null && epochChanged;
+    const refresh = !!state.baseline && (epochChanged || epoch == null && config.forceConsistency && config.refreshEnabled && state.replies >= config.refreshEvery);
     const routeChanged = !!state.baseline && state.baseline.route !== incoming.route;
     let policy: Check["policy"];
     if (refresh && !routeChanged) policy = { action: "refresh", restored: 0, relocated: 0, replies: state.replies, approximate: false };

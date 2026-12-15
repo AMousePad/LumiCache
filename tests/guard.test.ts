@@ -5,9 +5,9 @@ import type { BaselinePersistence, SavedBaseline } from "../src/baseline";
 const pause = { mode: "pause" as const };
 /** Lets inspect() receive its check ID from the host and reach the review. */
 const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
-async function baseline(guard: Guard) {
+async function baseline(guard: Guard, epoch?: string | null) {
   const ctx = context(); const input = messages();
-  expect(await guard.inspect(input, ctx, pause)).toBe(input);
+  expect(await guard.inspect(input, ctx, pause, epoch)).toBe(input);
   expect(guard.view("user", "chat").hasBaseline).toBe(false);
   guard.finish(ctx.userId, ctx.generationId, true);
   return ctx;
@@ -41,6 +41,18 @@ describe("pre-send guard", () => {
     const ctx = context(); await guard.inspect(messages("Changed"), ctx, pause);
     expect(guard.view("user", "chat").check!.comparison.kind).toBe("same");
     guard.finish("user", ctx.generationId, true);
+  });
+  test("missing LumiBooks state or initial discovery cannot authorize a changed prompt", async () => {
+    for (const [before, after] of [["codex:123", undefined], ["codex:123", "codex:"], [undefined, "codex:"]] as const) {
+      const guard = new Guard(() => {});
+      await baseline(guard, before);
+      const pending = guard.inspect(messages("Accident"), context(), pause, after);
+      await flush();
+      const check = guard.view("user", "chat").check!;
+      expect(check.status).toBe("waiting");
+      guard.decide("user", "browser", check.id, false);
+      await expect(pending).rejects.toThrow("cancelled");
+    }
   });
   test("a new planned epoch passes once, then accidents still pause", async () => {
     const guard = new Guard(() => {});
@@ -260,7 +272,7 @@ test("a planned LumiBooks break does not warn or pause, and toasts once on the s
   for (const mode of ["warn", "pause"] as const) {
     const toasts: string[][] = [];
     const guard = new Guard(() => {}, async tail => ({ total_tokens: tail.length * 1000, approximate: false }), undefined, (_user, tone, title, message) => { toasts.push([tone, title, message]); });
-    await baseline(guard);
+    await baseline(guard, "epoch-1");
     const input = messages("Changed"), ctx = context();
     expect(await guard.inspect(input, ctx, { mode }, "epoch-2")).toBe(input); await settled();
     expect(guard.view("user", "chat").check!.policy).toMatchObject({ action: "refresh", accepted: true });

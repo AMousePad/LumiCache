@@ -1,17 +1,23 @@
 // @bun
+var __esm = (fn, res, err) => () => {
+  if (fn)
+    try {
+      res = fn(fn = 0);
+    } catch (e) {
+      err = [e];
+    }
+  if (err)
+    throw err[0];
+  return res;
+};
+
 // src/baseline.ts
 import { createHash } from "crypto";
 import { promisify } from "util";
 import { gunzip, gzip } from "zlib";
-var responses = (message) => Math.max(message.swipes.filter((swipe) => swipe.trim()).length, message.content.trim() ? 1 : 0);
 function supersededBy(messages, mark) {
   return messages.some((message) => !message.is_user && (message.index_in_chat > mark.index ? responses(message) > 0 : message.index_in_chat === mark.index && responses(message) > mark.swipes));
 }
-var DIRECTORY = "baselines";
-var MAX_FILES = 128;
-var pack = promisify(gzip);
-var unpack = promisify(gunzip);
-var hash = (value) => createHash("sha256").update(value).digest("hex").slice(0, 32);
 
 class BaselineStore {
   api;
@@ -68,15 +74,13 @@ class BaselineStore {
       await this.api.userStorage.delete(file, user);
   }
 }
+var responses = (message) => Math.max(message.swipes.filter((swipe) => swipe.trim()).length, message.content.trim() ? 1 : 0), DIRECTORY = "baselines", MAX_FILES = 128, pack, unpack, hash = (value) => createHash("sha256").update(value).digest("hex").slice(0, 32);
+var init_baseline = __esm(() => {
+  pack = promisify(gzip);
+  unpack = promisify(gunzip);
+});
 
 // src/health/macro-syntax.ts
-class ScanLimit extends Error {
-  constructor() {
-    super("Macro analysis exceeded its work or nesting limit.");
-  }
-}
-var MAX_NODES = 1e5;
-var MAX_DEPTH = 512;
 function parseMacros(source) {
   let at = 0, count = 0;
   const push = (list, text) => {
@@ -206,11 +210,20 @@ function parseMacros(source) {
   };
   return sequence(0, "document");
 }
+var ScanLimit, MAX_NODES = 1e5, MAX_DEPTH = 512;
+var init_macro_syntax = __esm(() => {
+  ScanLimit = class ScanLimit extends Error {
+    constructor() {
+      super("Macro analysis exceeded its work or nesting limit.");
+    }
+  };
+});
 
 // src/health/macro-catalog.ts
-var names = (text) => new Set(text.trim().split(/\s+/));
-var CLOCK = names("time date weekday isotime isodate datetimeformat chatage chat_age");
-var TURN = names(`
+var names = (text) => new Set(text.trim().split(/\s+/)), CLOCK, TURN, FOCUS, ROOM_TURN, FETCHED = "Lumiverse fetches this for each generation, so it can differ between sends.", LORE = "This is filled by whichever lore entries activate.", RETRIEVED, SETTINGS, CARD, FIXED, PURE, ABSORBING, PEEKS, KEY_WRITES, DELETES;
+var init_macro_catalog = __esm(() => {
+  CLOCK = names("time date weekday isotime isodate datetimeformat chatage chat_age");
+  TURN = names(`
   messagecount message_count lastmessageid last_message_id lastmessage last_message lastusermessage last_user_message
   lastcharmessage last_char_message lastbotmessage lastmessagename last_message_name input userinput user_input
   loomlastusermessage loomlastcharmessage loomlastmessagename lumiamessagecount lumiaooctrigger
@@ -218,28 +231,26 @@ var TURN = names(`
   lastswipeid last_swipe_id currentswipeid current_swipe_id rejectedswipe rejected_swipe rejectedgeneration regeneratedmessage
   lastgenerationtype last_generation_type messagesby messages_by msgby
 `);
-var FOCUS = names(`
+  FOCUS = names(`
   chargroupfocused charfocused char_group_focused chargroupfocuseddescription charfocuseddescription char_group_focused_description
   chargroupfocusedpersonality charfocusedpersonality char_group_focused_personality groupothers group_others
   grouplastspeaker group_last_speaker
 `);
-var ROOM_TURN = names("currentplayer current_player currentturn current_turn");
-var FETCHED = "Lumiverse fetches this for each generation, so it can differ between sends.";
-var LORE = "This is filled by whichever lore entries activate.";
-var RETRIEVED = new Map([
-  ...[...names(`
+  ROOM_TURN = names("currentplayer current_player currentturn current_turn");
+  RETRIEVED = new Map([
+    ...[...names(`
     memories memoriesraw memoriesactive memoriescount longtermmemory chatmemory ltm
     databank databankraw databankactive databankcount databankmemory documents knowledgebank
     entities entityfacts relationships arc memorysalience cortexactive entitycount charactercolors
     websearchcontext web_search_context lumiacouncildeliberation loomcouncilresult
   `)].map((name) => [name, FETCHED]),
-  ["loomsummary", "This changes each time Loom writes a new summary."],
-  ["outlet", LORE],
-  ["wi_marker", LORE],
-  ["wimarker", LORE]
-]);
-var SETTINGS = names("ismobile is_mobile usercolormode user_color_mode colormode color_mode hasextension has_extension");
-var CARD = names(`
+    ["loomsummary", "This changes each time Loom writes a new summary."],
+    ["outlet", LORE],
+    ["wi_marker", LORE],
+    ["wimarker", LORE]
+  ]);
+  SETTINGS = names("ismobile is_mobile usercolormode user_color_mode colormode color_mode hasextension has_extension");
+  CARD = names(`
   char charname description chardescription personality charpersonality scenario charscenario original
   mesexamples mes_examples examplemessages mesexamplesraw mes_examples_raw system charprompt charsystem charsystemprompt
   charposthistoryinstructions char_post_history_instructions charinstruction jailbreak charjailbreak
@@ -247,7 +258,7 @@ var CARD = names(`
   charversion char_version charcreator char_creator firstmessage firstmes first_message
   chartags char_tags charactertags tags tag tagat tag_at chartagat nthtag tagcount tag_count tags_count numtags chartagcount hastag has_tag chartag char_tag tagged
 `);
-var FIXED = new Set([...CARD, ...names(`
+  FIXED = new Set([...CARD, ...names(`
   user notchar not_char group groupnotmuted group_not_muted groupmembercount group_member_count
   isgroupchat is_group_chat groupcardmode group_card_mode isnarrator is_narrator
   ismultiplayer is_multiplayer ismultiplayerroom is_multiplayer_room playercount player_count playerscount players_count
@@ -264,7 +275,7 @@ var FIXED = new Set([...CARD, ...names(`
   lumiacouncilinst lumiaself lumiacouncilmodeactive lumiaquirks lumiacouncilquirks lumiastatesynthesis
   lumiacounciltoolsactive lumiacounciltoolslist loomsummaryprompt loomsovhandactive
 `)]);
-var PURE = names(`
+  PURE = names(`
   eq ne not gt lt gte lte empty isempty blank isblank number isnumber numeric integer isinteger int
   matches startswith starts_with endswith ends_with
   len length replace substr substring split join repeat wrap regex tokencount token_count tokens truncate
@@ -274,77 +285,53 @@ var PURE = names(`
   path jsonget json_get jsonset json_set jsondelete json_delete jsonhas json_has jsonkeys json_keys
   jsonlength json_length jsonescape json_escape jsonpretty json_pretty jsonblock json_block
 `);
-var ABSORBING = names(`
+  ABSORBING = names(`
   len length count listlength list_count sum avg mean average min max listmax list_max listmin list_min sort
   tokencount token_count tokens includes contains inlist empty isempty blank isblank number isnumber numeric integer isinteger int
 `);
-var PEEKS = {
-  hasvar: "var",
-  varexists: "var",
-  haspromptvar: "var",
-  haspresetvar: "var",
-  vardefault: "var",
-  promptvardefault: "var",
-  presetvardefault: "var",
-  getvarkey: "var",
-  getvarindex: "var",
-  hasvarkey: "var",
-  hasgvar: "gvar",
-  hasglobalvar: "gvar",
-  gvarexists: "gvar",
-  getgvarkey: "gvar",
-  getglobalvarkey: "gvar",
-  getglobalvarindex: "gvar",
-  hasgvarkey: "gvar",
-  hasglobalvarkey: "gvar",
-  haschatvar: "chatvar",
-  getchatvarkey: "chatvar",
-  haschatvarkey: "chatvar"
-};
-var KEY_WRITES = {
-  setvarkey: "var",
-  setvarindex: "var",
-  addvarkey: "var",
-  deletevarkey: "var",
-  setgvarkey: "gvar",
-  setglobalvarkey: "gvar",
-  setglobalvarindex: "gvar",
-  addgvarkey: "gvar",
-  addglobalvarkey: "gvar",
-  deletegvarkey: "gvar",
-  deleteglobalvarkey: "gvar",
-  setchatvarkey: "chatvar",
-  addchatvarkey: "chatvar",
-  deletechatvarkey: "chatvar"
-};
-var DELETES = { deletevar: "var", flushvar: "var", deletegvar: "gvar", flushgvar: "gvar", flushglobalvar: "gvar", deleteglobalvar: "gvar", deletechatvar: "chatvar", flushchatvar: "chatvar" };
+  PEEKS = {
+    hasvar: "var",
+    varexists: "var",
+    haspromptvar: "var",
+    haspresetvar: "var",
+    vardefault: "var",
+    promptvardefault: "var",
+    presetvardefault: "var",
+    getvarkey: "var",
+    getvarindex: "var",
+    hasvarkey: "var",
+    hasgvar: "gvar",
+    hasglobalvar: "gvar",
+    gvarexists: "gvar",
+    getgvarkey: "gvar",
+    getglobalvarkey: "gvar",
+    getglobalvarindex: "gvar",
+    hasgvarkey: "gvar",
+    hasglobalvarkey: "gvar",
+    haschatvar: "chatvar",
+    getchatvarkey: "chatvar",
+    haschatvarkey: "chatvar"
+  };
+  KEY_WRITES = {
+    setvarkey: "var",
+    setvarindex: "var",
+    addvarkey: "var",
+    deletevarkey: "var",
+    setgvarkey: "gvar",
+    setglobalvarkey: "gvar",
+    setglobalvarindex: "gvar",
+    addgvarkey: "gvar",
+    addglobalvarkey: "gvar",
+    deletegvarkey: "gvar",
+    deleteglobalvarkey: "gvar",
+    setchatvarkey: "chatvar",
+    addchatvarkey: "chatvar",
+    deletechatvarkey: "chatvar"
+  };
+  DELETES = { deletevar: "var", flushvar: "var", deletegvar: "gvar", flushgvar: "gvar", flushglobalvar: "gvar", deleteglobalvar: "gvar", deletechatvar: "chatvar", flushchatvar: "chatvar" };
+});
 
 // src/health/macro-analysis.ts
-var TRANSPARENT = new Set(["upper", "lower", "capitalize", "trim", "reverse"]);
-var ALIASES = { where: "filter", any: "some", all: "every", for_each_message: "foreachmessage", for_each_var: "foreachvar", for_each_chat_var: "foreachchatvar", foreachgvar: "foreachglobalvar", for_each_global_var: "foreachglobalvar", var: "getvar", promptvar: "getvar", presetvar: "getvar", uppercase: "upper", toupper: "upper", lowercase: "lower", tolower: "lower", titlecase: "capitalize", getglobalvar: "getgvar", setglobalvar: "setgvar", incglobalvar: "incgvar", decglobalvar: "decgvar", addglobalvar: "addgvar", withvar: "let", scope: "let", elif: "elseif", fallback: "default", coalesce: "default", each: "foreach", for_each: "foreach", collect: "map", random_tag: "randomtag", randomchartag: "randomtag" };
-var empty = () => ({ text: "", effects: [] });
-var unique = (effects) => {
-  const values = new Map;
-  for (const effect of effects) {
-    const key = `${effect.kind}:${effect.literal}`;
-    if (values.get(key)?.level !== "issue")
-      values.set(key, effect);
-  }
-  const retained = new Map;
-  return [...values.values()].filter((value) => {
-    const key = `${value.kind}:${value.level}`, count = retained.get(key) ?? 0;
-    retained.set(key, count + 1);
-    return count < 6;
-  });
-};
-var uncertain = (effects, reason) => effects.map((effect) => effect.kind === "variable" ? effect : { ...effect, level: "risk", reason });
-var combine = (values, separator = "") => {
-  const length = values.reduce((sum, value) => sum + (value.text?.length ?? 0) + separator.length, 0);
-  if (length > 32000000)
-    throw new ScanLimit;
-  return { text: values.every((value) => value.text !== undefined) ? values.map((value) => value.text).join(separator) : undefined, effects: unique(values.flatMap((value) => value.effects)), possible: values.length === 1 ? values[0].possible : undefined };
-};
-var list = (text, delimiter = ",") => (delimiter ? text.split(delimiter) : [text]).map((value) => value.trim()).filter(Boolean);
 function truth(text) {
   if (text === undefined || /(^|\s)[.$@][a-z]/i.test(text))
     return;
@@ -770,9 +757,38 @@ function scanMacros(text, options = {}) {
     return { effects: [{ kind: "opaque", level: "risk", name: "analysis-limit", literal: "Macro analysis limit", reason: "This source exceeds the static analysis budget. Use simulation and the Cache Diff to inspect its output." }], calls, writes: [], sets: [] };
   }
 }
+var TRANSPARENT, ALIASES, empty = () => ({ text: "", effects: [] }), unique = (effects) => {
+  const values = new Map;
+  for (const effect of effects) {
+    const key = `${effect.kind}:${effect.literal}`;
+    if (values.get(key)?.level !== "issue")
+      values.set(key, effect);
+  }
+  const retained = new Map;
+  return [...values.values()].filter((value) => {
+    const key = `${value.kind}:${value.level}`, count = retained.get(key) ?? 0;
+    retained.set(key, count + 1);
+    return count < 6;
+  });
+}, uncertain = (effects, reason) => effects.map((effect) => effect.kind === "variable" ? effect : { ...effect, level: "risk", reason }), combine = (values, separator = "") => {
+  const length = values.reduce((sum, value) => sum + (value.text?.length ?? 0) + separator.length, 0);
+  if (length > 32000000)
+    throw new ScanLimit;
+  return { text: values.every((value) => value.text !== undefined) ? values.map((value) => value.text).join(separator) : undefined, effects: unique(values.flatMap((value) => value.effects)), possible: values.length === 1 ? values[0].possible : undefined };
+}, list = (text, delimiter = ",") => (delimiter ? text.split(delimiter) : [text]).map((value) => value.trim()).filter(Boolean);
+var init_macro_analysis = __esm(() => {
+  init_macro_syntax();
+  init_macro_catalog();
+  TRANSPARENT = new Set(["upper", "lower", "capitalize", "trim", "reverse"]);
+  ALIASES = { where: "filter", any: "some", all: "every", for_each_message: "foreachmessage", for_each_var: "foreachvar", for_each_chat_var: "foreachchatvar", foreachgvar: "foreachglobalvar", for_each_global_var: "foreachglobalvar", var: "getvar", promptvar: "getvar", presetvar: "getvar", uppercase: "upper", toupper: "upper", lowercase: "lower", tolower: "lower", titlecase: "capitalize", getglobalvar: "getgvar", setglobalvar: "setgvar", incglobalvar: "incgvar", decglobalvar: "decgvar", addglobalvar: "addgvar", withvar: "let", scope: "let", elif: "elseif", fallback: "default", coalesce: "default", each: "foreach", for_each: "foreach", collect: "map", random_tag: "randomtag", randomchartag: "randomtag" };
+});
+
+// src/health/macros.ts
+var init_macros = __esm(() => {
+  init_macro_analysis();
+});
+
 // src/health/macro-findings.ts
-var TITLES = { random: "Random output", clock: "Live date or time", turn: "Changing conversation value", state: "Variable operation", condition: "Conditional output", opaque: "Macro needs runtime inspection", variable: "Variable check" };
-var DETAILS = { variable: "This text depends on a variable.", random: "This macro can produce different output each time the prompt is built.", clock: "This value changes with the clock.", turn: "This value depends on the current conversation, so rebuilding earlier prompt content can change it.", state: "This macro changes a variable and emits the result.", condition: "A runtime value controls which content enters the prompt.", opaque: "The output cannot be established by static inspection." };
 function effectFindings(effects, source, id) {
   const groups = new Map;
   for (const effect of effects) {
@@ -795,10 +811,14 @@ function effectFindings(effects, source, id) {
 function scanText(content, source, id, options = {}) {
   return effectFindings(scanMacros(content, options).effects, source, id);
 }
+var TITLES, DETAILS;
+var init_macro_findings = __esm(() => {
+  init_macros();
+  TITLES = { random: "Random output", clock: "Live date or time", turn: "Changing conversation value", state: "Variable operation", condition: "Conditional output", opaque: "Macro needs runtime inspection", variable: "Variable check" };
+  DETAILS = { variable: "This text depends on a variable.", random: "This macro can produce different output each time the prompt is built.", clock: "This value changes with the clock.", turn: "This value depends on the current conversation, so rebuilding earlier prompt content can change it.", state: "This macro changes a variable and emits the result.", condition: "A runtime value controls which content enters the prompt.", opaque: "The output cannot be established by static inspection." };
+});
+
 // src/health/composition.ts
-var KINDS = ["style", "utility", "retrofit"];
-var LABELS = { style: "Narrative styles", utility: "Loom utilities", retrofit: "Retrofits" };
-var MACROS = { style: "loomstyle", utility: "loomutils", retrofit: "loomretrofits" };
 function compositionSnapshot(raw) {
   const input = raw;
   if (!input || input.available !== true)
@@ -885,6 +905,14 @@ function compositionFindings(snapshot, calls, options, historyActive = true) {
     result.push({ ...base, id: "compose-limit", level: "risk", title: "Some Loom content was not inspected", detail: "Selected Loom content exceeds the 200-item or 2-million-character inspection budget.", suggestion: "Use simulation and the Cache Diff for the remaining content." });
   return result;
 }
+var KINDS, LABELS, MACROS;
+var init_composition = __esm(() => {
+  init_macros();
+  init_macro_findings();
+  KINDS = ["style", "utility", "retrofit"];
+  LABELS = { style: "Narrative styles", utility: "Loom utilities", retrofit: "Retrofits" };
+  MACROS = { style: "loomstyle", utility: "loomutils", retrofit: "loomretrofits" };
+});
 
 // src/health/regex.ts
 function regexMacroFields(script, preset) {
@@ -942,6 +970,9 @@ function regexFindings(scripts, preset, options) {
   }
   return result;
 }
+var init_regex = __esm(() => {
+  init_macro_findings();
+});
 
 // src/health/history.ts
 import { createHash as createHash2 } from "crypto";
@@ -1026,10 +1057,11 @@ function includedHistory(messages, metadata, clipping) {
     visible = visible.slice(clipping.messagesDropped);
   return visible;
 }
+var init_history = __esm(() => {
+  init_macro_syntax();
+});
 
 // src/health/analyze.ts
-var STRUCTURAL = new Set(["chat_history", "world_info_before", "world_info_after", "char_description", "char_personality", "persona_description", "scenario", "dialogue_examples"]);
-var normalizeTag = (tag) => tag.normalize("NFKC").trim().toLowerCase().replace(/[\s._\-:/\\|()[\]{}+,;'"`~!?@#$%^&*=<>]+/g, "");
 function effectiveBlocks(sources) {
   let radio = false, selected = false;
   return (sources.preset?.prompt_order ?? []).filter((block) => {
@@ -1097,7 +1129,6 @@ function sentUsage(usage) {
   const raw = usage?.provider_raw;
   return raw && [raw.prompt_tokens, raw.input_tokens, raw.promptTokenCount].some((value) => typeof value === "number") ? { read: 0 } : undefined;
 }
-var WRITES = /counter|toggle|(?:set|inc|dec|add|delete|flush)(?:global|chat|g)?var|[.$@][\w-]+\s*(?:=|\+\+|--|\+=|-=)/i;
 function presetSettings(sources) {
   const saved = sources.preset?.metadata?.promptVariables, settings = {};
   for (const block of sources.preset?.prompt_order ?? [])
@@ -1341,10 +1372,21 @@ function analyze(sources, preview, usage) {
     usage
   };
 }
+var STRUCTURAL, normalizeTag = (tag) => tag.normalize("NFKC").trim().toLowerCase().replace(/[\s._\-:/\\|()[\]{}+,;'"`~!?@#$%^&*=<>]+/g, ""), WRITES;
+var init_analyze = __esm(() => {
+  init_macro_findings();
+  init_macro_findings();
+  init_macros();
+  init_composition();
+  init_regex();
+  init_history();
+  init_macro_syntax();
+  STRUCTURAL = new Set(["chat_history", "world_info_before", "world_info_after", "char_description", "char_personality", "persona_description", "scenario", "dialogue_examples"]);
+  WRITES = /counter|toggle|(?:set|inc|dec|add|delete|flush)(?:global|chat|g)?var|[.$@][\w-]+\s*(?:=|\+\+|--|\+=|-=)/i;
+});
 
 // src/compare.ts
 import { createHash as createHash3 } from "crypto";
-var MAX_PROMPT_CHARACTERS = 32000000;
 function lumibooksSummary(message) {
   const tag = message.__lumibooksSummary;
   return typeof tag === "string" ? tag : undefined;
@@ -1453,9 +1495,9 @@ function compare(before, after) {
   }
   return result;
 }
+var MAX_PROMPT_CHARACTERS = 32000000;
+var init_compare = () => {};
 
-// src/prompt-store.ts
-import { createHash as createHash4 } from "crypto";
 // node_modules/diff/libesm/diff/base.js
 class Diff {
   diff(oldStr, newStr, options = {}) {
@@ -1785,87 +1827,6 @@ function leadingAndTrailingWs(string, segmenter) {
 }
 
 // node_modules/diff/libesm/diff/word.js
-var extendedWordChars = "a-zA-Z0-9_\\u{AD}\\u{C0}-\\u{D6}\\u{D8}-\\u{F6}\\u{F8}-\\u{2C6}\\u{2C8}-\\u{2D7}\\u{2DE}-\\u{2FF}\\u{1E00}-\\u{1EFF}";
-var tokenizeIncludingWhitespace = new RegExp(`[${extendedWordChars}]+|\\s+|[^${extendedWordChars}]`, "ug");
-
-class WordDiff extends Diff {
-  equals(left, right, options) {
-    if (options.ignoreCase) {
-      left = left.toLowerCase();
-      right = right.toLowerCase();
-    }
-    return left.trim() === right.trim();
-  }
-  tokenize(value, options = {}) {
-    let parts;
-    if (options.intlSegmenter) {
-      const segmenter = options.intlSegmenter;
-      if (segmenter.resolvedOptions().granularity != "word") {
-        throw new Error('The segmenter passed must have a granularity of "word"');
-      }
-      parts = segment(value, segmenter);
-    } else {
-      parts = value.match(tokenizeIncludingWhitespace) || [];
-    }
-    const tokens = [];
-    let prevPart = null;
-    parts.forEach((part) => {
-      if (/\s/.test(part)) {
-        if (prevPart == null) {
-          tokens.push(part);
-        } else {
-          tokens.push(tokens.pop() + part);
-        }
-      } else if (prevPart != null && /\s/.test(prevPart)) {
-        if (tokens[tokens.length - 1] == prevPart) {
-          tokens.push(tokens.pop() + part);
-        } else {
-          tokens.push(prevPart + part);
-        }
-      } else {
-        tokens.push(part);
-      }
-      prevPart = part;
-    });
-    return tokens;
-  }
-  join(tokens) {
-    return tokens.map((token, i) => {
-      if (i == 0) {
-        return token;
-      } else {
-        return token.replace(/^\s+/, "");
-      }
-    }).join("");
-  }
-  postProcess(changes, options) {
-    if (!changes || options.oneChangePerToken) {
-      return changes;
-    }
-    let lastKeep = null;
-    let insertion = null;
-    let deletion = null;
-    changes.forEach((change) => {
-      if (change.added) {
-        insertion = change;
-      } else if (change.removed) {
-        deletion = change;
-      } else {
-        if (insertion || deletion) {
-          dedupeWhitespaceInChangeObjects(lastKeep, deletion, insertion, change, options.intlSegmenter);
-        }
-        lastKeep = change;
-        insertion = null;
-        deletion = null;
-      }
-    });
-    if (insertion || deletion) {
-      dedupeWhitespaceInChangeObjects(lastKeep, deletion, insertion, null, options.intlSegmenter);
-    }
-    return changes;
-  }
-}
-var wordDiff = new WordDiff;
 function dedupeWhitespaceInChangeObjects(startKeep, deletion, insertion, endKeep, segmenter) {
   if (deletion && insertion) {
     const [oldWsPrefix, oldWsSuffix] = leadingAndTrailingWs(deletion.value, segmenter);
@@ -1911,40 +1872,126 @@ function dedupeWhitespaceInChangeObjects(startKeep, deletion, insertion, endKeep
     deletion.value = removePrefix(deletion.value, overlap);
   }
 }
-
-class WordsWithSpaceDiff extends Diff {
-  tokenize(value) {
-    const regex = new RegExp(`(\\r?\\n)|[${extendedWordChars}]+|[^\\S\\n\\r]+|[^${extendedWordChars}]`, "ug");
-    return value.match(regex) || [];
-  }
-}
-var wordsWithSpaceDiff = new WordsWithSpaceDiff;
 function diffWordsWithSpace(oldStr, newStr, options) {
   return wordsWithSpaceDiff.diff(oldStr, newStr, options);
 }
+var extendedWordChars = "a-zA-Z0-9_\\u{AD}\\u{C0}-\\u{D6}\\u{D8}-\\u{F6}\\u{F8}-\\u{2C6}\\u{2C8}-\\u{2D7}\\u{2DE}-\\u{2FF}\\u{1E00}-\\u{1EFF}", tokenizeIncludingWhitespace, WordDiff, wordDiff, WordsWithSpaceDiff, wordsWithSpaceDiff;
+var init_word = __esm(() => {
+  tokenizeIncludingWhitespace = new RegExp(`[${extendedWordChars}]+|\\s+|[^${extendedWordChars}]`, "ug");
+  WordDiff = class WordDiff extends Diff {
+    equals(left, right, options) {
+      if (options.ignoreCase) {
+        left = left.toLowerCase();
+        right = right.toLowerCase();
+      }
+      return left.trim() === right.trim();
+    }
+    tokenize(value, options = {}) {
+      let parts;
+      if (options.intlSegmenter) {
+        const segmenter = options.intlSegmenter;
+        if (segmenter.resolvedOptions().granularity != "word") {
+          throw new Error('The segmenter passed must have a granularity of "word"');
+        }
+        parts = segment(value, segmenter);
+      } else {
+        parts = value.match(tokenizeIncludingWhitespace) || [];
+      }
+      const tokens = [];
+      let prevPart = null;
+      parts.forEach((part) => {
+        if (/\s/.test(part)) {
+          if (prevPart == null) {
+            tokens.push(part);
+          } else {
+            tokens.push(tokens.pop() + part);
+          }
+        } else if (prevPart != null && /\s/.test(prevPart)) {
+          if (tokens[tokens.length - 1] == prevPart) {
+            tokens.push(tokens.pop() + part);
+          } else {
+            tokens.push(prevPart + part);
+          }
+        } else {
+          tokens.push(part);
+        }
+        prevPart = part;
+      });
+      return tokens;
+    }
+    join(tokens) {
+      return tokens.map((token, i) => {
+        if (i == 0) {
+          return token;
+        } else {
+          return token.replace(/^\s+/, "");
+        }
+      }).join("");
+    }
+    postProcess(changes, options) {
+      if (!changes || options.oneChangePerToken) {
+        return changes;
+      }
+      let lastKeep = null;
+      let insertion = null;
+      let deletion = null;
+      changes.forEach((change) => {
+        if (change.added) {
+          insertion = change;
+        } else if (change.removed) {
+          deletion = change;
+        } else {
+          if (insertion || deletion) {
+            dedupeWhitespaceInChangeObjects(lastKeep, deletion, insertion, change, options.intlSegmenter);
+          }
+          lastKeep = change;
+          insertion = null;
+          deletion = null;
+        }
+      });
+      if (insertion || deletion) {
+        dedupeWhitespaceInChangeObjects(lastKeep, deletion, insertion, null, options.intlSegmenter);
+      }
+      return changes;
+    }
+  };
+  wordDiff = new WordDiff;
+  WordsWithSpaceDiff = class WordsWithSpaceDiff extends Diff {
+    tokenize(value) {
+      const regex = new RegExp(`(\\r?\\n)|[${extendedWordChars}]+|[^\\S\\n\\r]+|[^${extendedWordChars}]`, "ug");
+      return value.match(regex) || [];
+    }
+  };
+  wordsWithSpaceDiff = new WordsWithSpaceDiff;
+});
+
 // node_modules/diff/libesm/diff/array.js
-class ArrayDiff extends Diff {
-  tokenize(value) {
-    return value.slice();
-  }
-  join(value) {
-    return value;
-  }
-  removeEmpty(value) {
-    return value;
-  }
-}
-var arrayDiff = new ArrayDiff;
 function diffArrays(oldArr, newArr, options) {
   return arrayDiff.diff(oldArr, newArr, options);
 }
-// src/diff-engine.ts
-var PAGE_ROWS = 100;
-var ROW_CHARACTERS = 1024;
-var WORD_DIFF_CHARACTERS = 256000;
-var WORD_DIFF_MS = 80;
-var WORD_DIFF_MIN_COMMON = 0.2;
+var ArrayDiff, arrayDiff;
+var init_array = __esm(() => {
+  ArrayDiff = class ArrayDiff extends Diff {
+    tokenize(value) {
+      return value.slice();
+    }
+    join(value) {
+      return value;
+    }
+    removeEmpty(value) {
+      return value;
+    }
+  };
+  arrayDiff = new ArrayDiff;
+});
 
+// node_modules/diff/libesm/index.js
+var init_libesm = __esm(() => {
+  init_word();
+  init_array();
+});
+
+// src/diff-engine.ts
 class TextIndex {
   text;
   starts;
@@ -2236,20 +2283,16 @@ class DiffPlan {
     };
   }
 }
+var PAGE_ROWS = 100, ROW_CHARACTERS = 1024, WORD_DIFF_CHARACTERS = 256000, WORD_DIFF_MS = 80, WORD_DIFF_MIN_COMMON = 0.2;
+var init_diff_engine = __esm(() => {
+  init_libesm();
+});
 
 // src/uuid.ts
 var uuid = () => spindle.uuid.v4();
 
 // src/prompt-store.ts
-var LIMIT = 256000000;
-var TTL = 30 * 60000;
-var integer = (value, fallback = 0) => {
-  if (value === undefined)
-    return fallback;
-  if (!Number.isSafeInteger(value) || value < 0)
-    throw new Error("Invalid prompt page.");
-  return value;
-};
+import { createHash as createHash4 } from "crypto";
 function alignMessages(a, b) {
   const hash = (m) => createHash4("sha256").update(m.header).update("\x00").update(m.body).digest("hex");
   const parts = diffArrays(a.map(hash), b.map(hash), { timeout: 60, maxEditLength: 1000 });
@@ -2430,10 +2473,20 @@ class PromptStore {
     return stored.plan.page(integer(input.cursor), input.fold === undefined ? undefined : integer(input.fold), input.limit);
   }
 }
+var LIMIT = 256000000, TTL, integer = (value, fallback = 0) => {
+  if (value === undefined)
+    return fallback;
+  if (!Number.isSafeInteger(value) || value < 0)
+    throw new Error("Invalid prompt page.");
+  return value;
+};
+var init_prompt_store = __esm(() => {
+  init_libesm();
+  init_diff_engine();
+  TTL = 30 * 60000;
+});
 
 // src/health/timeline.ts
-var MAX_PARTS = 16;
-var MIN_SEARCH = 8;
 function normalizedHistory(message) {
   const flags = message;
   const history = flags.__isChatHistory === true || flags.__chatHistorySource === true;
@@ -2459,7 +2512,6 @@ function entryKind(entry, injected) {
     return "character";
   return injected || ["authors_note", "utility"].includes(entry.type) ? "injection" : "system";
 }
-var RANK = { world: 0, memory: 0, extension: 0, persona: 1, character: 1, injection: 2, system: 2, story: 3, other: 3 };
 function free(start, end, covered) {
   const result = [];
   let cursor = start;
@@ -2545,7 +2597,6 @@ function changedRange(before, after) {
     suffix++;
   return { before: [prefix, Math.max(prefix + 1, before.length - suffix)], after: [prefix, Math.max(prefix + 1, after.length - suffix)] };
 }
-var touched = (turn, [from, to]) => (turn?.parts ?? []).filter((part) => part.start < to && part.end > from).map((part) => part.label);
 function buildTimeline(before, beforeOutline, after, afterOutline, comparison, tolerated = false) {
   const rows = [];
   const row = (status, oldIndex, newIndex, root, sources, headerChanged = false) => {
@@ -2613,32 +2664,36 @@ function buildTimeline(before, beforeOutline, after, afterOutline, comparison, t
   const sum = (...statuses) => rows.filter((item) => statuses.includes(item.status) && item.newIndex !== undefined).reduce((n, item) => n + item.characters, 0);
   return { rows, kept: sum("kept", "base"), rewritten: sum("rewritten", "changed", "added"), added: sum("new"), problems: rows.filter((item) => ["changed", "added", "removed"].includes(item.status)).length, tolerated, routeChanged: comparison.routeChanged };
 }
+var MAX_PARTS = 16, MIN_SEARCH = 8, RANK, touched = (turn, [from, to]) => (turn?.parts ?? []).filter((part) => part.start < to && part.end > from).map((part) => part.label);
+var init_timeline = __esm(() => {
+  init_compare();
+  init_prompt_store();
+  RANK = { world: 0, memory: 0, extension: 0, persona: 1, character: 1, injection: 2, system: 2, story: 3, other: 3 };
+});
 
 // src/shared.ts
-var DEFAULT_ACCEPTABLE_DEPTH = 2;
-var DEFAULT_SETTINGS = {
-  mode: "warn",
-  acceptableDepth: null,
-  acceptableTokens: null,
-  forceConsistency: false,
-  overflowPlacement: "end",
-  refreshEnabled: true,
-  refreshEvery: 20,
-  autoRefreshEnabled: false,
-  autoRefreshMinutes: 10,
-  autoRefreshLimit: 3,
-  cacheTtl: true,
-  hiddenCategories: []
-};
-var COVERAGE = "Compares assembled prompts before sending. Later host/provider changes, tools, cache expiry and provider cache state are not visible here. This is a cache-risk check, not a confirmed cache hit or miss.";
 function errorText(error) {
   return error instanceof Error ? error.message : String(error);
 }
-var cacheModeEndpoint = (user) => `lumi_books.cache_mode.${Array.from(new TextEncoder().encode(user), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+var DEFAULT_ACCEPTABLE_DEPTH = 2, DEFAULT_SETTINGS, COVERAGE = "Compares assembled prompts before sending. Later host/provider changes, tools, cache expiry and provider cache state are not visible here. This is a cache-risk check, not a confirmed cache hit or miss.", cacheModeEndpoint = (user) => `lumi_books.cache_mode.${Array.from(new TextEncoder().encode(user), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+var init_shared = __esm(() => {
+  DEFAULT_SETTINGS = {
+    mode: "warn",
+    acceptableDepth: null,
+    acceptableTokens: null,
+    forceConsistency: false,
+    overflowPlacement: "end",
+    refreshEnabled: true,
+    refreshEvery: 20,
+    autoRefreshEnabled: false,
+    autoRefreshMinutes: 10,
+    autoRefreshLimit: 3,
+    cacheTtl: true,
+    hiddenCategories: []
+  };
+});
 
 // src/settings.ts
-var FILE = "settings.json";
-var SETTINGS_VERSION = 1;
 function saveSettings(storage, user, settings) {
   return storage.setJson(FILE, { ...settings, settingsVersion: SETTINGS_VERSION }, { userId: user });
 }
@@ -2693,11 +2748,12 @@ function validateSettings(value) {
     hiddenCategories: [...new Set(result.hiddenCategories)]
   };
 }
+var FILE = "settings.json", SETTINGS_VERSION = 1;
+var init_settings = __esm(() => {
+  init_shared();
+});
 
 // src/consistency.ts
-var historyMessage = (m) => m.__isChatHistory === true;
-var identity = (m) => m.sourceMessageId;
-var wire = (m) => stableJson({ ...m, sourceMessageMetadata: undefined, sourceMessageId: undefined, sourceIndexInChat: undefined, __isChatHistory: undefined });
 function retain(messages) {
   let size = 0;
   const result = messages.map((m) => {
@@ -2819,15 +2875,14 @@ async function preserve(saved, current, policy, context, count, released = new S
   }).length + Number(wireList(before.slice(0, before.findIndex(historyMessage) < 0 ? before.length : before.findIndex(historyMessage))) !== wireList(current.slice(0, first < 0 ? current.length : first))) : 0;
   return { messages: base, restored, relocated, approximate: oldBoundary.approximate || boundary.approximate };
 }
-var wireList = (messages) => messages.map(wire).join(`
+var historyMessage = (m) => m.__isChatHistory === true, identity = (m) => m.sourceMessageId, wire = (m) => stableJson({ ...m, sourceMessageMetadata: undefined, sourceMessageId: undefined, sourceIndexInChat: undefined, __isChatHistory: undefined }), wireList = (messages) => messages.map(wire).join(`
 `);
+var init_consistency = __esm(() => {
+  init_compare();
+  init_shared();
+});
 
 // src/guard.ts
-var MISS_TOKENS = 1024;
-var MISS_SHARE = 0.05;
-var MAX_RELEASED_CHATS = 256;
-var MAX_RELEASED_MESSAGES = 256;
-
 class Guard {
   onChange;
   countTokens;
@@ -2988,7 +3043,7 @@ class Guard {
       throw new Error("This review expired or belongs to another browser session.");
     pending.settle(allow);
   }
-  async inspect(messages, context, settings, epoch = null) {
+  async inspect(messages, context, settings, epoch) {
     if (context.isDryRun || settings.mode === "off")
       return messages;
     context.signal.throwIfAborted();
@@ -3016,9 +3071,11 @@ class Guard {
       }
       const releasedThrough = this.releaseCount;
       const incoming = snapshot(messages, context);
-      const epochChanged = epoch !== (state.epoch ?? null);
-      const planned = !!state.baseline && epoch !== null && epochChanged;
-      const refresh = !!state.baseline && (epochChanged || epoch === null && config.forceConsistency && config.refreshEnabled && state.replies >= config.refreshEvery);
+      if (epoch?.endsWith(":") && state.epoch?.startsWith(epoch))
+        epoch = state.epoch;
+      const epochChanged = epoch !== undefined && state.epoch !== undefined && epoch !== state.epoch;
+      const planned = !!state.baseline && epoch != null && epochChanged;
+      const refresh = !!state.baseline && (epochChanged || epoch == null && config.forceConsistency && config.refreshEnabled && state.replies >= config.refreshEvery);
       const routeChanged = !!state.baseline && state.baseline.route !== incoming.route;
       let policy;
       if (refresh && !routeChanged)
@@ -3154,6 +3211,13 @@ class Guard {
     return success;
   }
 }
+var MISS_TOKENS = 1024, MISS_SHARE = 0.05, MAX_RELEASED_CHATS = 256, MAX_RELEASED_MESSAGES = 256;
+var init_guard = __esm(() => {
+  init_timeline();
+  init_compare();
+  init_settings();
+  init_consistency();
+});
 
 // src/host-context.ts
 async function connectionDispatch(api, connectionId, userId, model) {
@@ -3209,9 +3273,6 @@ class HostContexts {
   }
 }
 
-// src/health/service.ts
-import { createHash as createHash5 } from "crypto";
-
 // src/cache-ttl.ts
 function host(url) {
   try {
@@ -3220,18 +3281,6 @@ function host(url) {
     return "";
   }
 }
-var on = (name, domains) => domains.some((domain) => name === domain || name.endsWith(`.${domain}`));
-var MOONSHOT_TTL = /^kimi-k3(\.1-pro)?([.-]|$)/i;
-var OPENAI_TTL = /^(gpt-5\.5(-pro)?|gpt-5\.4|gpt-5\.2|gpt-5\.1(-codex(-max|-mini)?|-chat-latest)?|gpt-5(-codex)?|gpt-4\.1)(-\d{4}-\d{2}-\d{2})?$/i;
-var FIXED2 = {
-  deepseek: { name: "DeepSeek", domains: ["deepseek.com"], long: true },
-  google: { name: "Google Gemini", domains: ["generativelanguage.googleapis.com"] },
-  xai: { name: "xAI", domains: ["x.ai"] },
-  zai: { name: "Z.ai", domains: ["z.ai", "bigmodel.cn"] },
-  mistral: { name: "Mistral", domains: ["mistral.ai"] },
-  groq: { name: "Groq", domains: ["groq.com"] },
-  fireworks: { name: "Fireworks", domains: ["fireworks.ai"] }
-};
 function lifetime(provider, model) {
   if (provider === "google")
     return /argon/i.test(model) ? "about 15\u201320 minutes for Gemini 4 Argon" : "about 3\u20135 minutes on average, but it varies";
@@ -3263,8 +3312,6 @@ function ttlParameters(route, settings) {
   const ttl = ttlRoute(route);
   return settings.cacheTtl !== false && ttl.kind === "lumicache" ? ttl.parameters : undefined;
 }
-var record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : null;
-var KEEP_WARM = "Keep Cache Warm in LumiCache settings";
 function ttlFinding(connection, model, settings) {
   const ttl = ttlRoute({ provider: connection.provider, model, endpointOrigin: connection.api_url });
   const finding = (level, title, detail, suggestion) => ({ category: "Connection", id: "cache-ttl", level, pinned: true, title, source: "Connection", item: connection.name, detail, suggestion });
@@ -3299,6 +3346,20 @@ function ttlFinding(connection, model, settings) {
   }
   return finding("risk", "Check your cache lifetime", "LumiCache doesn't know how this provider caches. Cache lifetime is how long a provider keeps the cache after your last request before deleting it. If it's too short, pauses between messages will invalidate your cache.", `If needed, set the cache lifetime high enough in your preset's custom request body, or turn on ${KEEP_WARM} if this is unsupported by your provider.`);
 }
+var on = (name, domains) => domains.some((domain) => name === domain || name.endsWith(`.${domain}`)), MOONSHOT_TTL, OPENAI_TTL, FIXED2, record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : null, KEEP_WARM = "Keep Cache Warm in LumiCache settings";
+var init_cache_ttl = __esm(() => {
+  MOONSHOT_TTL = /^kimi-k3(\.1-pro)?([.-]|$)/i;
+  OPENAI_TTL = /^(gpt-5\.5(-pro)?|gpt-5\.4|gpt-5\.2|gpt-5\.1(-codex(-max|-mini)?|-chat-latest)?|gpt-5(-codex)?|gpt-4\.1)(-\d{4}-\d{2}-\d{2})?$/i;
+  FIXED2 = {
+    deepseek: { name: "DeepSeek", domains: ["deepseek.com"], long: true },
+    google: { name: "Google Gemini", domains: ["generativelanguage.googleapis.com"] },
+    xai: { name: "xAI", domains: ["x.ai"] },
+    zai: { name: "Z.ai", domains: ["z.ai", "bigmodel.cn"] },
+    mistral: { name: "Mistral", domains: ["mistral.ai"] },
+    groq: { name: "Groq", domains: ["groq.com"] },
+    fireworks: { name: "Fireworks", domains: ["fireworks.ai"] }
+  };
+});
 
 // src/health/depth.ts
 async function classifyDepth(report, settings, messages, api, userId) {
@@ -3327,6 +3388,10 @@ async function classifyDepth(report, settings, messages, api, userId) {
   }
   return report;
 }
+var init_depth = __esm(() => {
+  init_settings();
+  init_shared();
+});
 
 // src/health/sources.ts
 async function allPages(read) {
@@ -3435,7 +3500,6 @@ function seededRandom(seed) {
     return (value >>> 0) / 4294967296;
   };
 }
-var PAST_TURNS = 5;
 function scenarios(seed, endsWithUser) {
   const random = seededRandom(seed);
   const words = ["lantern", "harbour", "garden", "compass", "rain", "window", "bridge", "letter"];
@@ -3450,41 +3514,16 @@ function scenarios(seed, endsWithUser) {
     ]
   };
 }
+var PAST_TURNS = 5;
 
 // src/health/copy.ts
 function historicalCutoffs(messages) {
   const candidates = messages.flatMap((message, index) => index > 0 && !message.is_user && message.content && messages[index - 1].is_user ? [index] : []);
   return candidates.slice(-(PAST_TURNS + 1));
 }
+var init_copy = () => {};
 
 // src/health/memory.ts
-var LUMIBOOKS_URL = "https://github.com/AMousePad/LumiBooks";
-var OVERFLOW = "Your context will eventually overflow without a method of cache friendly memory management, obliterating your cachability.";
-var BASE = { level: "risk", category: "Context", source: "Context", item: "History overflow" };
-var MISSING = {
-  ...BASE,
-  id: "lumibooks-missing",
-  title: "LumiBooks is not running",
-  detail: `${OVERFLOW} LumiBooks is recommended to prevent that!`,
-  suggestion: "Install and enable LumiBooks, then turn on its Cache Friendly mode.",
-  link: { label: "Find it here.", url: LUMIBOOKS_URL }
-};
-var OFF = {
-  ...BASE,
-  id: "lumibooks-cache-friendly-off",
-  title: "LumiBooks Cache Friendly mode is off",
-  detail: `${OVERFLOW} LumiBooks is running, but its Cache Friendly mode is off.`,
-  suggestion: "Turn on Cache Friendly mode in LumiBooks."
-};
-var UNCONFIRMED = {
-  ...BASE,
-  id: "lumibooks-mode-unknown",
-  title: "Cannot confirm LumiBooks Cache Friendly mode",
-  detail: `${OVERFLOW} LumiBooks is running, but it did not report whether Cache Friendly mode is on.`,
-  suggestion: "Update LumiBooks and open it once, then make sure Cache Friendly mode is on.",
-  link: { label: "Get the latest version.", url: LUMIBOOKS_URL }
-};
-var wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function memoryFinding(api, user, settleMs = 1500) {
   const read = async (endpoint) => {
     try {
@@ -3496,25 +3535,51 @@ async function memoryFinding(api, user, settleMs = 1500) {
   const mode = cacheModeEndpoint(user);
   let result = await read(mode);
   if (result.state === "missing") {
-    if ((await read("lumi_books.phoneline")).state === "missing")
-      return [structuredClone(MISSING)];
     await wait(settleMs);
     result = await read(mode);
-    if (result.state === "missing")
-      return [structuredClone(UNCONFIRMED)];
+    if (result.state === "missing") {
+      const phone = await read("lumi_books.phoneline");
+      return [structuredClone(phone.state === "missing" ? MISSING : UNCONFIRMED)];
+    }
   }
   if (result.state !== "value")
     return [];
   return result.value?.cacheFriendly === true ? [] : [structuredClone(OFF)];
 }
+var LUMIBOOKS_URL = "https://github.com/AMousePad/LumiBooks", OVERFLOW = "Your context will eventually overflow without a method of cache friendly memory management, obliterating your cachability.", BASE, MISSING, OFF, UNCONFIRMED, wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+var init_memory = __esm(() => {
+  init_shared();
+  BASE = { level: "risk", category: "Context", source: "Context", item: "History overflow" };
+  MISSING = {
+    ...BASE,
+    id: "lumibooks-missing",
+    title: "LumiBooks is unavailable for this account",
+    detail: `${OVERFLOW} LumiBooks is recommended to prevent that!`,
+    suggestion: "Install and enable LumiBooks, then turn on its Cache Friendly mode.",
+    link: { label: "Find it here.", url: LUMIBOOKS_URL }
+  };
+  OFF = {
+    ...BASE,
+    id: "lumibooks-cache-friendly-off",
+    title: "LumiBooks Cache Friendly mode is off",
+    detail: `${OVERFLOW} LumiBooks is running, but its Cache Friendly mode is off.`,
+    suggestion: "Turn on Cache Friendly mode in LumiBooks."
+  };
+  UNCONFIRMED = {
+    ...BASE,
+    id: "lumibooks-mode-unknown",
+    title: "Cannot confirm LumiBooks Cache Friendly mode",
+    detail: `${OVERFLOW} LumiBooks is running, but it did not report whether Cache Friendly mode is on.`,
+    suggestion: "Update LumiBooks and open it once, then make sure Cache Friendly mode is on.",
+    link: { label: "Get the latest version.", url: LUMIBOOKS_URL }
+  };
+});
 
 // src/health/service.ts
+import { createHash as createHash5 } from "crypto";
 function signature(value) {
   return createHash5("sha256").update(stableJson(value)).digest("hex");
 }
-var TICKET_MS = 900000;
-var hasAudio = (messages) => messages.some((message) => Array.isArray(message.extra?.attachments) && message.extra.attachments.some((item) => item?.type === "audio"));
-var BRANCH_METADATA = ["_swipe_variable_state", "branched_from", "branch_at_message", "another_one_applied_variables", "another_one_fork"];
 function withCacheTtl(report, sources, settings) {
   const finding = ttlFinding(sources.connection, report.model, validateSettings(settings));
   if (finding)
@@ -3896,69 +3961,84 @@ ${entry.content ?? ""}`]);
   const old = group(before), next = group(after), names = new Map([...before.breakdown, ...after.breakdown].map((entry) => [entry.blockId || `${entry.type}:${entry.name}`, entry.name]));
   return [...new Set([...old.keys(), ...next.keys()])].filter((key) => stableJson(old.get(key)) !== stableJson(next.get(key))).map((key) => names.get(key) || key);
 }
+var TICKET_MS = 900000, hasAudio = (messages) => messages.some((message) => Array.isArray(message.extra?.attachments) && message.extra.attachments.some((item) => item?.type === "audio")), BRANCH_METADATA;
+var init_service = __esm(() => {
+  init_compare();
+  init_shared();
+  init_settings();
+  init_cache_ttl();
+  init_depth();
+  init_analyze();
+  init_copy();
+  init_memory();
+  init_timeline();
+  init_consistency();
+  BRANCH_METADATA = ["_swipe_variable_state", "branched_from", "branch_at_message", "another_one_applied_variables", "another_one_fork"];
+});
+
 // spindle.json
 var version = "0.1.8";
+var init_spindle = () => {};
 
 // src/agent-docs.ts
-var DOCS_SURFACE = "lumicache_docs";
-var AGENT_DOCS = [
-  {
-    id: "overview",
-    label: "Monitoring, review and cache diffs",
-    text: `LumiCache checks assembled outgoing prompt prefixes for cache risk. It does not control or observe provider cache state. Later host/provider transformations, tools, expiry and routing can still affect caching.
+var DOCS_SURFACE = "lumicache_docs", AGENT_DOCS;
+var init_agent_docs = __esm(() => {
+  AGENT_DOCS = [
+    {
+      id: "overview",
+      label: "Monitoring, review and cache diffs",
+      text: `LumiCache checks assembled outgoing prompt prefixes for cache risk. It does not control or observe provider cache state. Later host/provider transformations, tools, expiry and routing can still affect caching.
 UI: drawer > LumiCache > Health | Simulation | Cache Diff; gear opens settings. Native sends, continuations, regenerations and swipes are monitored; dry runs are not. The first successful reply establishes a baseline. Only successful generations advance it; stopped/failed/cancelled requests do not. Baselines are per user/chat/sender, held in memory, and reset on extension restart or eviction.
 Cache Diff shows first/same/append/break, first changed message, matching prefix, route changes and current status. Expand changed messages for body/metadata diffs; page, jump to next change/row, expand unchanged context, show whitespace, wrap lines or include unchanged messages.
 Pause and review blocks an unacceptable break until the sending browser chooses Send anyway or Cancel send before the displayed deadline. Closing the modal is not cancellation. A disconnected review stays blocked; reconnect/open the chat to recover it before expiry. Warn and send shows a toast with the break depth and tokens to recache, without blocking. A LumiBooks planned break shows a success toast on the first send that sees it, in Warn and Pause modes. Off skips monitoring and consistency rewriting. When the provider reports cache usage, a Cache miss toast appears after a reply that read noticeably fewer cached tokens than the last reply left, with the likely cause: a break, a model change, or expiry if the prompt didn't change. The first reply after a restart has nothing to compare with, and direct Google needs a Lumiverse build that passes its cached count through.
 Reset comparison (gear) clears the chat's native and CAT baselines; the next successful request starts fresh. Finish/stop any generation first. LumiAgent cannot decide a paused send, reset comparisons or change settings.`
-  },
-  {
-    id: "policy",
-    label: "Settings, mutable tail and forced consistency",
-    text: `Settings are per user; edit the gear panel then Save settings. Defaults: mode=warn, acceptableDepth=blank (uses 2), acceptableTokens=null, forceConsistency=false, overflowPlacement=end, refreshEnabled=true, refreshEvery=20, autoRefreshEnabled=false, autoRefreshMinutes=10, autoRefreshLimit=3, cacheTtl=true.
+    },
+    {
+      id: "policy",
+      label: "Settings, mutable tail and forced consistency",
+      text: `Settings are per user; edit the gear panel then Save settings. Defaults: mode=warn, acceptableDepth=blank (uses 2), acceptableTokens=null, forceConsistency=false, overflowPlacement=end, refreshEnabled=true, refreshEvery=20, autoRefreshEnabled=false, autoRefreshMinutes=10, autoRefreshLimit=3, cacheTtl=true.
 Mutable tail: acceptableDepth counts history messages from the most recent (0 allows none; blank uses the default of 2). History token limit bounds that tail using Lumiverse's possibly approximate tokenizer (blank ignores tokens). Both set limits apply. The tail never includes the leading instruction prefix. Any change starting inside the tail is accepted, including edits, swipes and deletions of tail messages. Connection/model/dispatch changes still count as breaks.
 Force cache consistency restores the previous outgoing protected prefix, instructions/lore and prior history content; newly appended history remains. Fresh out-of-range injections move after the last message (end) or to the allowed boundary (boundary). Edits or swipes that change a message's sent text release it and everything newer; only older messages stay frozen. Frozen guidance may remain in old history. Requires preserved history source IDs and indexes; another extension stripping them can make it fail. Context limits still apply.
 Allow scheduled cache breaks accepts current content after refreshEvery successful replies, then establishes a new baseline on success. It only runs with forced consistency, since a prompt that is not frozen has nothing to release. In LumiBooks Cache Friendly mode, its epoch replaces the timer; route changes still require normal review. Reset comparison applies current content on the next successful send.
 Keep Cache Warm (autoRefreshEnabled) resends the last successful prompt of the chat the user sent in last, with minimal output, every autoRefreshMinutes up to autoRefreshLimit times per reply. Each one is billed. Turn it on or off from the input bar drawer or settings; while it runs, a banner above the input shows a spinner and a Stop button that turns it off. A new reply restarts the count; deleting a message stops the current run, and it stops itself after a cache miss, an error or a model change. It needs monitoring on and cannot repeat native tools.
 Health category filters (risk/issue/depth) affect display only. They do not change the send policy.`
-  },
-  {
-    id: "health",
-    label: "Health findings and cache-friendly edits",
-    text: `Health automatically rechecks the active chat/connection after relevant settings/content changes and completed generations; Refresh runs it again. Checks wait while generation, review or simulation is active. It scans effective preset blocks, enabled world info, character/persona text, included history, prompt regex and Compose selections/filters, then uses a native assembly preview for clipping/depth evidence.
+    },
+    {
+      id: "health",
+      label: "Health findings and cache-friendly edits",
+      text: `Health automatically rechecks the active chat/connection after relevant settings/content changes and completed generations; Refresh runs it again. Checks wait while generation, review or simulation is active. It scans effective preset blocks, enabled world info, character/persona text, included history, prompt regex and Compose selections/filters, then uses a native assembly preview for clipping/depth evidence.
 Findings identify source/group/item, evidence, explanation and suggestion. Issue=known changing behavior; risk=depends on runtime values; Variabled=a conditional checking a variable or preset setting ({{var::name}}) with no sign that it changes on its own, stable until it is changed, and it never makes dependent text a risk; fixed values such as {{char}}, {{scenario}}, {{description}} and {{groupCardMode}} are not flagged, except that card fields follow the focused character in swap-mode group chats; Depth Mutable=in-history insertion compared with your depth/token limits. Expand groups/items; pill buttons filter categories. Read unknown/incomplete/omitted findings as coverage limits, not a clean bill of health.
 Cache lifetime is pinned first: an issue for Anthropic or NanoGPT Claude connections at 5 minutes (fix in connection settings); a risk for other short-lived providers unless cacheTtl sets it; warming needs an interval under the lifetime.
 Typical causes: random/time/history-dependent macros or conditions; keyword/vector lore activation; moving depth injections; prompt regex changing earlier text; Compose transformations; history clipping or over-budget fixed content; connection/model changes. Missing cache-friendly memory management produces a LumiBooks recommendation when its absence is established. Cache-read/write usage is reported when saved provider metadata supplies it, separately from predicted risk.
 For cache-friendly edits: inspect the named source; keep stable instructions/lore early, move changing guidance into the allowed tail, avoid rewriting old history, and leave room for growth. Constant lore avoids activation churn but consumes context and world-info budgets. Re-audit, simulate, then inspect a real outgoing diff. Neither a clean audit nor a stable preview guarantees future stability or a cache hit. The bridge provides evidence; it does not edit presets, lore, chats or policy.`
-  },
-  {
-    id: "simulation",
-    label: "Future/past previews, cancellation and cleanup",
-    text: `Simulation > Simulate caching requires a character-backed chat and creates a disposable chat copy and temporary preset profile. Five native previews: baseline; identical-input rebuild; one new turn; sampled conditional lore; longer history. Up to three earlier completed turns are reconstructed with today's settings. Future/Past selects the lane; choose a step for diffs, changed sources, clipping, test inputs and available saved original prompt/cache usage. Run details lists sampled lore and limitations; Run again refreshes the experiment.
+    },
+    {
+      id: "simulation",
+      label: "Future/past previews, cancellation and cleanup",
+      text: `Simulation > Simulate caching requires a character-backed chat and creates a disposable chat copy and temporary preset profile. Five native previews: baseline; identical-input rebuild; one new turn; sampled conditional lore; longer history. Up to three earlier completed turns are reconstructed with today's settings. Future/Past selects the lane; choose a step for diffs, changed sources, clipping, test inputs and available saved original prompt/cache usage. Run details lists sampled lore and limitations; Run again refreshes the experiment.
 No chat-model generation requests are made; configured retrieval/embedding and prompt extensions may run. Original conversation is preserved. Copies have different IDs, omit owned audio attachments and chat-memory indexes, and do not rewind per-swipe variables. Dry runs do not advance persistent variables or sticky/cooldown state like real turns. Lore sampling is partial; synthetic replies are placeholders. Historical previews do not reproduce historical settings/state.
 Keep Lumiverse connected and wait for cleanup. Cancel stops after the current preview and cleanup; it does not cancel a live send. Failed/incomplete reports and cleanupError are not successful runs. If scratchChatId or a temporary preset profile remains, inspect the reported copy and remove that diagnostic artifact through the UI. Do not delete the original chat. Diagnostics are outside LumiAgent Workshop undo; reports/jobs/references can expire or be evicted.`
-  },
-  {
-    id: "agent",
-    label: "LumiAgent tools and bounded evidence workflow",
-    text: `Read only the needed topic: list_external(surface_id="lumicache_docs"), then read_external(surface_id="lumicache_docs",item_id=<id>); field may be omitted or "text". Docs need no focused character/chat.
+    },
+    {
+      id: "agent",
+      label: "LumiAgent tools and bounded evidence workflow",
+      text: `Read only the needed topic: list_external(surface_id="lumicache_docs"), then read_external(surface_id="lumicache_docs",item_id=<id>); field may be omitted or "text". Docs need no focused character/chat.
 inspect_cache(action="live"|"report",chat_id): current check/baseline references or latest audit/simulation. chat_id may be omitted only with a pinned chat. run_cache_diagnostic(action="audit"|"simulation",chat_id,connection_id?): starts a background job; connection_id is the chat model to test. Requires LumiCache enabled and a connected Lumiverse browser; only one diagnostic per user at a time. Simulation follows normal change approval.
 Poll inspect_cache(action="job",job_id=<returned id>), respecting pollAfterMs. On completed, inspect_cache(action="report",chat_id). Cancellation: run_cache_diagnostic(action="cancel",job_id); poll until terminal (completed/failed/cancelled), including cleanup. Report returns at most 30 findings; page with inspect_cache(action="findings",chat_id,kind="audit"|"simulation",cursor=<returned nextFindingsCursor/nextCursor>).
 Diff workflow: inspect_cache(action="diff_list",before?,after,cursor?,include_unchanged?) using returned snapshot references; diff_open(before?,after,old_index?,new_index?,part="body"|"header") using returned zero-based message indexes; diff_page(diff_id=<returned id>,cursor=<page.next>,fold=<returned fold id>?) for up to 20 rows. Omit before to inspect one prompt. Use returned IDs/cursors, fetch only relevant pages; expired references require fresh live/report evidence or a rerun.
 Fallback read-only surface lumicache_reports lists retained chats; read_external(item_id=<chat id>,field="report"|"live"). Writes, monitoring changes, baseline resets and send approvals are unavailable via this bridge.`
-  },
-  {
-    id: "integrations",
-    label: "LumiBooks, CAT and troubleshooting",
-    text: `LumiBooks Cache Friendly mode checks lumicache.status. A changed lumi_books.cache_epoch.<chatId> marks an intentional break: accept the new prefix without review/restoring the old one, then replace the baseline only after a successful reply. A non-null epoch replaces timed refresh; without an epoch the timer still applies. Connection/model changes still go through normal review.
+    },
+    {
+      id: "integrations",
+      label: "LumiBooks, CAT and troubleshooting",
+      text: `LumiBooks Cache Friendly mode checks lumicache.status. A changed lumi_books.cache_epoch.<chatId> marks an intentional break: accept the new prefix without review/restoring the old one, then replace the baseline only after a successful reply. A non-null epoch replaces timed refresh; without an epoch the timer still applies. Connection/model changes still go through normal review.
 CAT sends raw parallel swipes outside the native interceptor. Its bridge submits each final prompt to LumiCache first. Every CAT profile has its own baseline, separate from native sends; only finished swipes advance it. Reviews run one profile at a time. Cache Diff prioritizes a waiting review, otherwise the latest inspected prompt. Policy/forced consistency apply to CAT too.
 No comparison: enable monitoring and complete a successful send. No diagnostic browser: open Lumiverse with LumiCache enabled and keep it connected. Bridge unavailable: verify installed/enabled extensions and the permissions reported by the host. Already-active diagnostic: poll/cancel its job before starting another. Expired diff: refresh evidence rather than reuse stale references. Review expiry cancels the request; retry to review again. Missing source IDs/indexes: preserve metadata in the transforming extension or disable Force cache consistency for that prompt. Context clipping: reduce fixed content/history pressure; consistency cannot exceed the model's context limit. Stable prompts are evidence of lower risk, never proof of provider cache hits.`
-  }
-];
+    }
+  ];
+});
 
 // src/agent-bridge.ts
-var BRIDGE_PERMISSIONS = ["characters", "chats", "generation", "presets", "personas", "world_books", "regex_scripts", "chat_mutation"];
-var CACHE_SURFACE = "lumicache_reports";
-var bridgeSession = (user) => `lumicache-agent:${user}`;
 function id(value) {
   if (typeof value !== "string" || !value || value.length > 200)
     throw new Error("A valid identifier is required.");
@@ -3971,7 +4051,6 @@ function index(value) {
     throw new Error("Invalid page or message index.");
   return value;
 }
-var terminal = (job) => ["completed", "failed", "cancelled"].includes(job.phase);
 
 class AgentBridge {
   api;
@@ -4254,7 +4333,7 @@ class AgentBridge {
         { id: DOCS_SURFACE, label: "LumiCache guide", scope: "global", description: "Read-only compact LLM docs. list_external for topics; read_external by topic ID. Monitoring, settings, health, simulation, tools and integrations." }
       ] };
     const user = id(request.userId);
-    if (account !== undefined && user !== account)
+    if (user !== account)
       throw new Error("LumiAgent request does not match the active LumiCache account.");
     if (request.op === "system_prompt")
       return { text: 'LumiCache: inspect_cache reads evidence; run_cache_diagnostic starts/cancels diagnostics (connected browser required). Guide: list_external(surface_id="lumicache_docs"), read_external by topic ID. Stable prompts do not prove cache hits; only the user approves paused sends.' };
@@ -4357,6 +4436,13 @@ class AgentBridge {
     }, { requires: BRIDGE_PERMISSIONS });
   }
 }
+var BRIDGE_PERMISSIONS, CACHE_SURFACE = "lumicache_reports", bridgeSession = (user) => `lumicache-agent:${user}`, terminal = (job) => ["completed", "failed", "cancelled"].includes(job.phase);
+var init_agent_bridge = __esm(() => {
+  init_spindle();
+  init_shared();
+  init_agent_docs();
+  BRIDGE_PERMISSIONS = ["characters", "chats", "generation", "presets", "personas", "world_books", "regex_scripts", "chat_mutation"];
+});
 
 // src/auto-refresh.ts
 class AutoRefresh {
@@ -4486,43 +4572,51 @@ class AutoRefresh {
     this.host.toast(user, "warning", "Keep Cache Warm stopped", reason);
   }
 }
+var init_auto_refresh = __esm(() => {
+  init_analyze();
+  init_shared();
+});
 
 // src/cat-bridge.ts
 import { AsyncLocalStorage } from "async_hooks";
-var CAT_EXTENSION = "another_one";
-var REQUEST = `${CAT_EXTENSION}.cache_request`;
-var POLICY = { requires: ["generation"] };
-var REVIEW_LIMIT_MS = 295000;
 
 class CatBridge {
   api;
   guard;
   settings;
   epoch;
-  controllers = new Map;
+  resultTtlMs;
+  reviews = new Map;
   lastBySlot = new Map;
-  constructor(api, guard, settings, epoch) {
+  constructor(api, guard, settings, epoch, resultTtlMs = RESULT_TTL_MS) {
     this.api = api;
     this.guard = guard;
     this.settings = settings;
     this.epoch = epoch;
+    this.resultTtlMs = resultTtlMs;
   }
   register(account) {
     const dispatch = AsyncLocalStorage.bind((request) => {
-      if (request.op === "check")
+      if (request.op === "check") {
+        if (this.reviews.has(request.id))
+          throw new Error("Duplicate CAT cache request.");
         this.check(request);
-      else if (request.op === "cancel")
-        this.controllers.get(request.id)?.abort();
-      else
-        this.finish(request);
+      } else {
+        const review = this.reviews.get(request.id);
+        if (!review)
+          return;
+        if (request.op === "finish" && request.userId !== review.user)
+          throw new Error("Invalid CAT cache owner.");
+        this.finish(request.id, request.op === "finish" && request.success);
+      }
     });
     this.api.rpcPool.handle("cat", async (ctx) => {
       if (ctx.requesterExtensionId !== CAT_EXTENSION)
         throw new Error("Unauthorized LumiCache caller.");
       const request = await this.api.rpcPool.read(REQUEST);
-      if (!request || typeof request !== "object")
+      if (!request || typeof request !== "object" || !["check", "finish", "cancel"].includes(request.op) || typeof request.id !== "string" || !/^[a-z0-9][a-z0-9_-]{0,199}$/.test(request.id))
         throw new Error("Invalid CAT cache request.");
-      if (account !== undefined && request.op !== "cancel" && request.userId !== account) {
+      if (request.op !== "cancel" && request.userId !== account) {
         throw new Error("CAT request does not match the active LumiCache account.");
       }
       dispatch(request);
@@ -4532,19 +4626,33 @@ class CatBridge {
   generation(id) {
     return `cat:${id}`;
   }
-  publish(id, value) {
-    this.api.rpcPool.sync(`cat_result.${id}`, value, POLICY);
+  publish(id, review, result) {
+    if (this.reviews.get(id) !== review)
+      return;
+    this.api.rpcPool.sync(`cat_result.${id}`, result, POLICY);
+    const failed = result.status === "error";
+    review.expiry = setTimeout(() => {
+      if (this.reviews.get(id) !== review)
+        return;
+      if (failed)
+        this.finish(id, false);
+      else
+        this.api.rpcPool.unregister(`cat_result.${id}`);
+    }, this.resultTtlMs);
+    review.expiry.unref?.();
   }
   async check(request) {
     const controller = new AbortController;
-    this.controllers.set(request.id, controller);
+    const slot = JSON.stringify([request.userId, request.chatId, request.slotId]);
+    const previous = this.lastBySlot.get(slot);
+    if (previous)
+      this.finish(previous, false);
+    const review = { user: request.userId, slot, controller };
+    this.reviews.set(request.id, review);
+    this.lastBySlot.set(slot, request.id);
     try {
       const settings = await this.settings(request.userId);
-      const slot = JSON.stringify([request.userId, request.chatId, request.slotId]);
-      const previous = this.lastBySlot.get(slot);
-      if (previous)
-        this.guard.finish(request.userId, this.generation(previous), false);
-      this.lastBySlot.set(slot, request.id);
+      controller.signal.throwIfAborted();
       const messages = await this.guard.inspect(request.messages, {
         userId: request.userId,
         chatId: request.chatId,
@@ -4557,41 +4665,31 @@ class CatBridge {
         scope: request.slotId,
         label: request.label
       }, settings, await this.epoch(request.userId, request.chatId));
-      this.publish(request.id, { status: "done", messages });
+      this.publish(request.id, review, { status: "done", messages });
     } catch (error) {
-      this.publish(request.id, { status: "error", error: errorText(error) });
-    } finally {
-      this.controllers.delete(request.id);
+      this.publish(request.id, review, { status: "error", error: errorText(error) });
     }
   }
-  finish(request) {
-    this.guard.finish(request.userId, this.generation(request.id), request.success);
-    this.api.rpcPool.unregister(`cat_result.${request.id}`);
+  finish(id, success) {
+    const review = this.reviews.get(id);
+    if (!review)
+      return;
+    this.reviews.delete(id);
+    this.lastBySlot.delete(review.slot);
+    clearTimeout(review.expiry);
+    review.controller.abort();
+    this.guard.finish(review.user, this.generation(id), success);
+    this.api.rpcPool.unregister(`cat_result.${id}`);
   }
 }
+var CAT_EXTENSION = "another_one", REQUEST, POLICY, REVIEW_LIMIT_MS = 295000, RESULT_TTL_MS = 300000;
+var init_cat_bridge = __esm(() => {
+  init_shared();
+  REQUEST = `${CAT_EXTENSION}.cache_request`;
+  POLICY = { requires: ["generation"] };
+});
 
 // src/backend.ts
-var prompts = new PromptStore;
-var guard = new Guard((user, chatId, session) => spindle.sendToFrontend({ type: "changed", chatId }, user, session ? { frontendSessionId: session } : undefined), (messages, context) => spindle.tokens.countMessages(messages, { userId: context.userId, model: context.mainDispatch.descriptor?.model }), new BaselineStore(spindle), (user, tone, title, message) => spindle.toast[tone](message, { title, userId: user }));
-var settingsCache = new Map;
-var contexts = new HostContexts;
-var agent;
-var health = new HealthService(spindle, (user, chat) => contexts.isActive(user, chat), (user, session, completed, name) => {
-  agent?.progress(user, session, completed, name);
-  spindle.sendToFrontend({ type: "simulationProgress", completed, name }, user, { frontendSessionId: session });
-}, settings);
-var autoRefresh = new AutoRefresh({
-  generate: spindle.generate,
-  prompt: (user, chat) => guard.prompt(user, chat),
-  busy: (user, chat) => contexts.isActive(user, chat),
-  toast: (user, tone, title, message) => {
-    spindle.toast[tone](message, { title, userId: user });
-  },
-  changed: (user, state) => {
-    spindle.sendToFrontend({ type: "keepWarm", state }, user);
-  }
-});
-agent = new AgentBridge(spindle, guard, health, prompts);
 function settings(user) {
   let current = settingsCache.get(user);
   if (!current) {
@@ -4604,16 +4702,13 @@ function settings(user) {
   }
   return current;
 }
-var scopedRpc = !!spindle.host.capabilities["account-scoped-rpc-pool-v1"];
-var registered = new Set;
-var noAccount = (error) => errorText(error).includes("Shared RPC requires an account context");
 function registerRpc(user) {
-  if (user && (!scopedRpc || registered.has(user)))
+  if (user && registered.has(user))
     return;
   try {
     spindle.rpcPool.sync("status", { version: 1 }, { requires: [] });
-    agent.register(scopedRpc ? user ?? null : undefined);
-    if (user || !scopedRpc)
+    agent.register(user ?? null);
+    if (user)
       new CatBridge(spindle, guard, settings, plannedBreakEpoch).register(user);
     if (user)
       registered.add(user);
@@ -4622,7 +4717,6 @@ function registerRpc(user) {
       throw error;
   }
 }
-registerRpc();
 async function readLumiBooks(endpoint) {
   try {
     return await spindle.rpcPool.read(endpoint);
@@ -4634,7 +4728,9 @@ async function readLumiBooks(endpoint) {
 }
 async function plannedBreakEpoch(user, chatId) {
   const mode = await readLumiBooks(cacheModeEndpoint(user));
-  if (mode?.cacheFriendly !== true)
+  if (typeof mode?.cacheFriendly !== "boolean")
+    return;
+  if (!mode.cacheFriendly)
     return null;
   const chat = await readLumiBooks(`lumi_books.cache_epoch.${chatId}`);
   return `${mode.codexEnabled === false ? "no-codex" : "codex"}:${typeof chat?.epoch === "string" ? chat.epoch : ""}`;
@@ -4653,196 +4749,264 @@ function text(value) {
     throw new Error("Invalid LumiCache request.");
   return value;
 }
-if (!spindle.host.capabilities["interceptor-context-v1"])
-  throw new Error("LumiCache requires a Lumiverse build with bound interceptor context.");
-if (!spindle.host.capabilities["uuid-v1"])
-  throw new Error("LumiCache requires a Lumiverse build with Spindle UUID support.");
-spindle.on("CHAT_SWITCHED", (_, user) => {
-  if (user)
-    registerRpc(user);
-});
-spindle.on("CHAT_DELETED", (event, user) => {
-  const id = event?.id;
-  if (user && typeof id === "string") {
-    guard.forget(user, id);
-    autoRefresh.cancel(user, id);
-  }
-});
-spindle.on("MESSAGE_DELETED", (event, user) => {
-  const chat = event?.chatId;
-  if (user && typeof chat === "string")
-    autoRefresh.cancel(user, chat);
-});
-for (const name of ["MESSAGE_EDITED", "MESSAGE_SWIPED", "SWIPE_EDITED"])
-  spindle.on(name, (event, user) => {
-    const { chatId, message } = event;
-    if (user && typeof chatId === "string" && typeof message?.id === "string")
-      guard.release(user, chatId, message.id);
-  });
-spindle.on("GENERATION_STARTED", (event, user) => {
-  if (user) {
-    contexts.start(user, event);
-    autoRefresh.interrupt(user, event.chatId);
-    registerRpc(user);
-  }
-});
-spindle.registerInterceptor(async (messages, context) => {
-  const raw = context;
-  if (raw.isDryRun || raw.dryRun)
-    return messages;
-  registerRpc(raw.userId);
-  const config = await settings(raw.userId);
-  const parameters = config.cacheTtl ? await cacheTtlParameters(raw, config) : undefined;
-  let result = messages;
-  if (config.mode === "off")
-    guard.unwatched(raw.userId, raw.chatId);
-  else
-    result = await guard.inspect(messages, await contexts.resolve(raw, spindle), config, await plannedBreakEpoch(raw.userId, raw.chatId));
-  return parameters ? { messages: result, parameters } : result;
-}, {
-  priority: 2000000000,
-  required: true,
-  match: { generationTypes: ["normal", "continue", "regenerate", "swipe"] }
-});
-spindle.on("GENERATION_ENDED", (event, user) => {
-  if (!user)
-    return;
-  contexts.finish(user, event);
-  const usage = sentUsage(event.usage);
-  if (guard.finish(user, event.generationId, !event.error, event.messageId, usage))
-    settings(user).then((config) => autoRefresh.start(user, event.chatId, validateSettings(config)), (error) => console.warn("[LumiCache] Could not start auto-refresh:", error));
-});
-spindle.on("GENERATION_STOPPED", (event, user) => {
-  if (user) {
-    contexts.finish(user, event);
-    guard.finish(user, event.generationId, false);
-  }
-});
-spindle.on("FRONTEND_SESSION_CLOSED", (event, user) => {
-  const session = event?.frontendSessionId;
-  if (user && typeof session === "string")
-    guard.disconnect(user, session);
-});
-spindle.onFrontendMessage((raw, user, session) => {
-  if (user)
-    registerRpc(user);
-  if (!raw || typeof raw !== "object")
-    return;
-  const request = raw;
-  if (!session)
-    return;
-  if (request.type !== "request" || typeof request.id !== "string" || request.id.length > 200)
-    return;
-  (async () => {
-    let value;
-    try {
-      const input = request.input ?? {};
-      switch (request.operation) {
-        case "agentPresence":
-          agent.presence(user, session, input);
-          break;
-        case "agentClaim":
-          value = agent.claim(user, session, text(input.id));
-          break;
-        case "agentFinish":
-          agent.finish(user, session, text(input.id), input);
-          break;
-        case "diffList":
-          value = prompts.list(user, session, input);
-          break;
-        case "diffOpen":
-          value = await prompts.open(user, session, input);
-          break;
-        case "diffPage":
-          value = prompts.page(user, session, input);
-          break;
-        case "load": {
-          const chatId = input.chatId === undefined ? undefined : text(input.chatId);
-          if (chatId)
-            guard.resume(user, chatId, session);
-          value = { settings: await settings(user), keepWarm: autoRefresh.state(user), ...guard.view(user, chatId, session) };
-          break;
-        }
-        case "settings": {
-          const before = validateSettings(await settings(user)), next = validateSettings(input);
-          await saveSettings(spindle.userStorage, user, next);
-          settingsCache.set(user, Promise.resolve(next));
-          value = next;
-          if (before.autoRefreshEnabled !== next.autoRefreshEnabled || before.autoRefreshMinutes !== next.autoRefreshMinutes || before.autoRefreshLimit !== next.autoRefreshLimit)
-            autoRefresh.restart(user, next);
-          spindle.sendToFrontend({ type: "changed" }, user);
-          break;
-        }
-        case "keepWarm": {
-          if (typeof input.enabled !== "boolean")
-            throw new Error("Invalid Keep Cache Warm request.");
-          const chatId = input.chatId === undefined ? undefined : text(input.chatId);
-          const next = { ...validateSettings(await settings(user)), autoRefreshEnabled: input.enabled };
-          await saveSettings(spindle.userStorage, user, next);
-          settingsCache.set(user, Promise.resolve(next));
-          if (!next.autoRefreshEnabled)
-            autoRefresh.cancel(user);
-          else if (chatId && guard.prompt(user, chatId))
-            autoRefresh.start(user, chatId, next);
-          value = { settings: next, state: autoRefresh.state(user) };
-          spindle.sendToFrontend({ type: "changed" }, user);
-          break;
-        }
-        case "decide":
-          if (typeof input.allow !== "boolean")
-            throw new Error("Invalid review decision.");
-          guard.decide(user, session, text(input.id), input.allow);
-          break;
-        case "clear":
-          guard.clear(user, text(input.chatId));
-          break;
-        case "audit": {
-          const auditInput = { chatId: text(input.chatId), ...input.connectionId ? { connectionId: text(input.connectionId) } : {} };
-          const jobId = input.agentJobId === undefined ? undefined : text(input.agentJobId);
-          if (jobId)
-            agent.authorize(user, session, jobId, "audit", auditInput);
-          const report = await health.audit(user, { ...auditInput, composition: compositionSnapshot(input.composition) });
-          agent.auditResult(user, report, jobId);
-          value = report;
-          break;
-        }
-        case "prepareSimulation": {
-          const auditInput = { chatId: text(input.chatId), ...input.connectionId ? { connectionId: text(input.connectionId) } : {} };
-          const jobId = input.agentJobId === undefined ? undefined : text(input.agentJobId);
-          if (jobId)
-            agent.authorize(user, session, jobId, "simulation", auditInput);
-          const ticket = await health.prepare(user, session, { ...auditInput, composition: compositionSnapshot(input.composition) });
-          if (jobId)
-            agent.attach(user, session, jobId, ticket);
-          value = ticket;
-          break;
-        }
-        case "simulate": {
-          const ticket = text(input.id), scratch = text(input.scratchChatId);
-          agent.submitted(user, session, ticket, scratch);
-          const report = await health.run(user, session, ticket, scratch);
-          await agent.simulationResult(user, session, ticket, report);
-          value = report;
-          break;
-        }
-        case "cancelSimulation": {
-          const ticket = text(input.id);
-          try {
-            if (input.scratchChatId === undefined)
-              health.cancel(user, session, ticket);
-            else
-              await health.abandon(user, session, ticket, text(input.scratchChatId));
-          } finally {
-            agent.cancelledTicket(user, session, ticket);
-          }
-          break;
-        }
-        default:
-          throw new Error("Unknown LumiCache operation.");
-      }
-      spindle.sendToFrontend({ type: "reply", id: request.id, value: await prompts.pack(value, user, session) }, user, { frontendSessionId: session });
-    } catch (error) {
-      spindle.sendToFrontend({ type: "reply", id: request.id, error: errorText(error) }, user, { frontendSessionId: session });
+var prompts, guard, settingsCache, contexts, agent, health, autoRefresh, registered, noAccount = (error) => errorText(error).includes("Shared RPC requires an account context");
+var init_backend = __esm(() => {
+  init_baseline();
+  init_analyze();
+  init_guard();
+  init_shared();
+  init_service();
+  init_composition();
+  init_agent_bridge();
+  init_auto_refresh();
+  init_cat_bridge();
+  init_prompt_store();
+  init_cache_ttl();
+  init_settings();
+  prompts = new PromptStore;
+  guard = new Guard((user, chatId, session) => spindle.sendToFrontend({ type: "changed", chatId }, user, session ? { frontendSessionId: session } : undefined), (messages, context) => spindle.tokens.countMessages(messages, { userId: context.userId, model: context.mainDispatch.descriptor?.model }), new BaselineStore(spindle), (user, tone, title, message) => spindle.toast[tone](message, { title, userId: user }));
+  settingsCache = new Map;
+  contexts = new HostContexts;
+  health = new HealthService(spindle, (user, chat) => contexts.isActive(user, chat), (user, session, completed, name) => {
+    agent?.progress(user, session, completed, name);
+    spindle.sendToFrontend({ type: "simulationProgress", completed, name }, user, { frontendSessionId: session });
+  }, settings);
+  autoRefresh = new AutoRefresh({
+    generate: spindle.generate,
+    prompt: (user, chat) => guard.prompt(user, chat),
+    busy: (user, chat) => contexts.isActive(user, chat),
+    toast: (user, tone, title, message) => {
+      spindle.toast[tone](message, { title, userId: user });
+    },
+    changed: (user, state) => {
+      spindle.sendToFrontend({ type: "keepWarm", state }, user);
     }
-  })();
+  });
+  agent = new AgentBridge(spindle, guard, health, prompts);
+  if (!spindle.host.capabilities["account-scoped-rpc-pool-v1"])
+    throw new Error("LumiCache requires account-scoped Shared RPC. Update Lumiverse.");
+  registered = new Set;
+  registerRpc();
+  if (!spindle.host.capabilities["interceptor-context-v1"])
+    throw new Error("LumiCache requires a Lumiverse build with bound interceptor context.");
+  if (!spindle.host.capabilities["uuid-v1"])
+    throw new Error("LumiCache requires a Lumiverse build with Spindle UUID support.");
+  for (const name of ["CHAT_SWITCHED", "CHAT_CREATED", "MESSAGE_SENT"]) {
+    spindle.on(name, (_, user) => {
+      if (user)
+        registerRpc(user);
+    });
+  }
+  spindle.on("CHAT_DELETED", (event, user) => {
+    const id = event?.id;
+    if (user && typeof id === "string") {
+      guard.forget(user, id);
+      autoRefresh.cancel(user, id);
+    }
+  });
+  spindle.on("MESSAGE_DELETED", (event, user) => {
+    const chat = event?.chatId;
+    if (user && typeof chat === "string")
+      autoRefresh.cancel(user, chat);
+  });
+  for (const name of ["MESSAGE_EDITED", "MESSAGE_SWIPED", "SWIPE_EDITED"])
+    spindle.on(name, (event, user) => {
+      const { chatId, message } = event;
+      if (user && typeof chatId === "string" && typeof message?.id === "string")
+        guard.release(user, chatId, message.id);
+    });
+  spindle.on("GENERATION_STARTED", (event, user) => {
+    if (user) {
+      contexts.start(user, event);
+      autoRefresh.interrupt(user, event.chatId);
+      registerRpc(user);
+    }
+  });
+  spindle.registerInterceptor(async (messages, context) => {
+    const raw = context;
+    if (raw.isDryRun || raw.dryRun)
+      return messages;
+    registerRpc(raw.userId);
+    const config = await settings(raw.userId);
+    const parameters = config.cacheTtl ? await cacheTtlParameters(raw, config) : undefined;
+    let result = messages;
+    if (config.mode === "off")
+      guard.unwatched(raw.userId, raw.chatId);
+    else
+      result = await guard.inspect(messages, await contexts.resolve(raw, spindle), config, await plannedBreakEpoch(raw.userId, raw.chatId));
+    return parameters ? { messages: result, parameters } : result;
+  }, {
+    priority: 2000000000,
+    required: true,
+    match: { generationTypes: ["normal", "continue", "regenerate", "swipe"] }
+  });
+  spindle.on("GENERATION_ENDED", (event, user) => {
+    if (!user)
+      return;
+    contexts.finish(user, event);
+    const usage = sentUsage(event.usage);
+    if (guard.finish(user, event.generationId, !event.error, event.messageId, usage))
+      settings(user).then((config) => autoRefresh.start(user, event.chatId, validateSettings(config)), (error) => console.warn("[LumiCache] Could not start auto-refresh:", error));
+  });
+  spindle.on("GENERATION_STOPPED", (event, user) => {
+    if (user) {
+      contexts.finish(user, event);
+      guard.finish(user, event.generationId, false);
+    }
+  });
+  spindle.on("FRONTEND_SESSION_CLOSED", (event, user) => {
+    const session = event?.frontendSessionId;
+    if (user && typeof session === "string")
+      guard.disconnect(user, session);
+  });
+  spindle.onFrontendMessage((raw, user, session) => {
+    if (user)
+      registerRpc(user);
+    if (!raw || typeof raw !== "object")
+      return;
+    const request = raw;
+    if (!session)
+      return;
+    if (request.type !== "request" || typeof request.id !== "string" || request.id.length > 200)
+      return;
+    (async () => {
+      let value;
+      try {
+        const input = request.input ?? {};
+        switch (request.operation) {
+          case "agentPresence":
+            agent.presence(user, session, input);
+            break;
+          case "agentClaim":
+            value = agent.claim(user, session, text(input.id));
+            break;
+          case "agentFinish":
+            agent.finish(user, session, text(input.id), input);
+            break;
+          case "diffList":
+            value = prompts.list(user, session, input);
+            break;
+          case "diffOpen":
+            value = await prompts.open(user, session, input);
+            break;
+          case "diffPage":
+            value = prompts.page(user, session, input);
+            break;
+          case "load": {
+            const chatId = input.chatId === undefined ? undefined : text(input.chatId);
+            if (chatId)
+              guard.resume(user, chatId, session);
+            value = { settings: await settings(user), keepWarm: autoRefresh.state(user), ...guard.view(user, chatId, session) };
+            break;
+          }
+          case "settings": {
+            const before = validateSettings(await settings(user)), next = validateSettings(input);
+            await saveSettings(spindle.userStorage, user, next);
+            settingsCache.set(user, Promise.resolve(next));
+            value = next;
+            if (before.autoRefreshEnabled !== next.autoRefreshEnabled || before.autoRefreshMinutes !== next.autoRefreshMinutes || before.autoRefreshLimit !== next.autoRefreshLimit)
+              autoRefresh.restart(user, next);
+            spindle.sendToFrontend({ type: "changed" }, user);
+            break;
+          }
+          case "keepWarm": {
+            if (typeof input.enabled !== "boolean")
+              throw new Error("Invalid Keep Cache Warm request.");
+            const chatId = input.chatId === undefined ? undefined : text(input.chatId);
+            const next = { ...validateSettings(await settings(user)), autoRefreshEnabled: input.enabled };
+            await saveSettings(spindle.userStorage, user, next);
+            settingsCache.set(user, Promise.resolve(next));
+            if (!next.autoRefreshEnabled)
+              autoRefresh.cancel(user);
+            else if (chatId && guard.prompt(user, chatId))
+              autoRefresh.start(user, chatId, next);
+            value = { settings: next, state: autoRefresh.state(user) };
+            spindle.sendToFrontend({ type: "changed" }, user);
+            break;
+          }
+          case "decide":
+            if (typeof input.allow !== "boolean")
+              throw new Error("Invalid review decision.");
+            guard.decide(user, session, text(input.id), input.allow);
+            break;
+          case "clear":
+            guard.clear(user, text(input.chatId));
+            break;
+          case "audit": {
+            const auditInput = { chatId: text(input.chatId), ...input.connectionId ? { connectionId: text(input.connectionId) } : {} };
+            const jobId = input.agentJobId === undefined ? undefined : text(input.agentJobId);
+            if (jobId)
+              agent.authorize(user, session, jobId, "audit", auditInput);
+            const report = await health.audit(user, { ...auditInput, composition: compositionSnapshot(input.composition) });
+            agent.auditResult(user, report, jobId);
+            value = report;
+            break;
+          }
+          case "prepareSimulation": {
+            const auditInput = { chatId: text(input.chatId), ...input.connectionId ? { connectionId: text(input.connectionId) } : {} };
+            const jobId = input.agentJobId === undefined ? undefined : text(input.agentJobId);
+            if (jobId)
+              agent.authorize(user, session, jobId, "simulation", auditInput);
+            const ticket = await health.prepare(user, session, { ...auditInput, composition: compositionSnapshot(input.composition) });
+            if (jobId)
+              agent.attach(user, session, jobId, ticket);
+            value = ticket;
+            break;
+          }
+          case "simulate": {
+            const ticket = text(input.id), scratch = text(input.scratchChatId);
+            agent.submitted(user, session, ticket, scratch);
+            const report = await health.run(user, session, ticket, scratch);
+            await agent.simulationResult(user, session, ticket, report);
+            value = report;
+            break;
+          }
+          case "cancelSimulation": {
+            const ticket = text(input.id);
+            try {
+              if (input.scratchChatId === undefined)
+                health.cancel(user, session, ticket);
+              else
+                await health.abandon(user, session, ticket, text(input.scratchChatId));
+            } finally {
+              agent.cancelledTicket(user, session, ticket);
+            }
+            break;
+          }
+          default:
+            throw new Error("Unknown LumiCache operation.");
+        }
+        spindle.sendToFrontend({ type: "reply", id: request.id, value: await prompts.pack(value, user, session) }, user, { frontendSessionId: session });
+      } catch (error) {
+        spindle.sendToFrontend({ type: "reply", id: request.id, error: errorText(error) }, user, { frontendSessionId: session });
+      }
+    })();
+  });
+});
+
+// src/host-backend.ts
+var supported = (spindle.host?.capabilities?.["account-scoped-rpc-pool-v1"] ?? 0) >= 1;
+var branch = null;
+if (supported)
+  await Promise.resolve().then(() => (init_backend(), {}));
+else {
+  let timer;
+  try {
+    const reported = await Promise.race([
+      spindle.version.getBranch(),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), 1000);
+      })
+    ]);
+    if (reported === "main" || reported === "staging")
+      branch = reported;
+  } catch {} finally {
+    clearTimeout(timer);
+  }
+  spindle.log.error(branch === "main" ? "Error! Please update your Lumiverse build. If you are up to date but still getting this error, you are on the wrong branch! Please switch to the staging branch of Lumiverse. You can do this in your operator settings menu. See the discord for help." : branch === "staging" ? "Error! Please update your Lumiverse staging build in Settings > Operator > Check for Updates." : "Error! Please update Lumiverse. The branch could not be identified as main or staging.");
+}
+spindle.onFrontendMessage((raw, userId, session) => {
+  if (!userId || raw?.type !== "lv_host_check")
+    return;
+  spindle.sendToFrontend({ type: "lv_host_support", supported, ...!supported && { branch } }, userId, session ? { frontendSessionId: session } : undefined);
 });

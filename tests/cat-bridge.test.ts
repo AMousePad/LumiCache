@@ -4,7 +4,7 @@ import { CAT_EXTENSION, CatBridge } from "../src/cat-bridge";
 import { Guard } from "../src/guard";
 import { messages } from "./fixtures";
 
-function fixture(mode: "pause" | "warn" | "off" = "pause") {
+function fixture(mode: "pause" | "warn" | "off" = "pause", resultTtlMs?: number) {
   const epoch: { value: string | null } = { value: null };
   const synced = new Map<string, any>();
   let handler!: (ctx: { requesterExtensionId: string; endpoint: string }) => Promise<unknown>;
@@ -18,7 +18,7 @@ function fixture(mode: "pause" | "warn" | "off" = "pause") {
     },
   } as unknown as Pick<SpindleAPI, "rpcPool" | "connections">;
   const guard = new Guard(() => {});
-  new CatBridge(api, guard, async () => ({ mode }), async () => epoch.value).register("user");
+  new CatBridge(api, guard, async () => ({ mode }), async () => epoch.value, resultTtlMs).register("user");
   const send = async (request: unknown, requester = CAT_EXTENSION) => {
     synced.set("request", request);
     await handler({ requesterExtensionId: requester, endpoint: "lumicache.cat" });
@@ -70,19 +70,38 @@ describe("CAT bridge", () => {
     expect((await f.result("two")).status).toBe("done");
     expect(f.guard.view("user", "chat").check?.comparison.kind).toBe("first");
   });
-  test("cancelling while under review reports an error to CAT", async () => {
+  test("cancelling a review removes the endpoint and blocks late publication", async () => {
     const f = fixture();
     await f.check("one", "a", messages()); await f.result("one"); await f.finish("one");
     await f.check("two", "a", messages("Changed"));
     for (let i = 0; i < 100 && f.guard.view("user", "chat").check?.status !== "waiting"; i++) await Bun.sleep(1);
     await f.send({ op: "cancel", id: "two" });
-    expect((await f.result("two")).status).toBe("error");
+    await Bun.sleep(5);
+    expect(f.guard.view("user", "chat").check?.status).toBe("cancelled");
+    expect(f.synced.has("cat_result.two")).toBe(false);
+  });
+  test("a cancellation after publication discards the prompt and never commits it", async () => {
+    const f = fixture();
+    await f.check("one", "a", messages()); await f.result("one");
+    await f.send({ op: "cancel", id: "one" });
+    expect(f.synced.has("cat_result.one")).toBe(false);
+    await f.finish("one");
+    expect(f.guard.view("user", "chat").hasBaseline).toBe(false);
+  });
+  test("expiring an unread result still permits a slow generation to finish", async () => {
+    const f = fixture("pause", 30);
+    await f.check("one", "a", messages()); await f.result("one");
+    await Bun.sleep(55);
+    expect(f.synced.has("cat_result.one")).toBe(false);
+    await f.finish("one");
+    expect(f.guard.view("user", "chat").hasBaseline).toBe(true);
   });
   test("a swipe that never reported back does not block the next one", async () => {
     const f = fixture();
     await f.check("lost", "a", messages()); await f.result("lost");
     await f.check("next", "a", messages());
     expect((await f.result("next")).status).toBe("done");
+    expect(f.synced.has("cat_result.lost")).toBe(false);
   });
   test("a LumiBooks planned break passes without review", async () => {
     const f = fixture();

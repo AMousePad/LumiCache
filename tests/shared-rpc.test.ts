@@ -61,8 +61,8 @@ test("operator callbacks register and run LumiCache RPC independently for each a
     scope.run({ user: "guest" }, () => frontend({}, "guest"));
     await call("guest", "cat", { op: "cancel", id: "same" });
     connection.resolve();
-    for (let i = 0; i < 100 && !(values.has("guest/cat_result.same") && values.has("owner/cat_result.same")); i++) await Bun.sleep(1);
-    expect(values.get("guest/cat_result.same")).toMatchObject({ status: "error" });
+    for (let i = 0; i < 100 && !values.has("owner/cat_result.same"); i++) await Bun.sleep(1);
+    expect(values.has("guest/cat_result.same")).toBe(false);
     expect(values.get("owner/cat_result.same")).toEqual({ status: "done", messages: messages("owner") });
     for (const user of ["guest", "owner"]) expect(reads).toContain(user + "/" + cacheModeEndpoint(user));
     const finish = { op: "finish", id: "same", userId: "owner", success: false };
