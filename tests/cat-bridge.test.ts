@@ -18,11 +18,10 @@ function fixture(mode: "pause" | "warn" | "off" = "pause") {
     },
   } as unknown as Pick<SpindleAPI, "rpcPool" | "connections">;
   const guard = new Guard(() => {});
-  const bridge = new CatBridge(api, guard, async () => ({ mode }), async () => epoch.value).register(1);
+  new CatBridge(api, guard, async () => ({ mode }), async () => epoch.value).register("user");
   const send = async (request: unknown, requester = CAT_EXTENSION) => {
     synced.set("request", request);
     await handler({ requesterExtensionId: requester, endpoint: "lumicache.cat" });
-    bridge.drain();
   };
   const result = async (id: string) => {
     for (let i = 0; i < 200; i++) {

@@ -30,7 +30,6 @@ const autoRefresh = new AutoRefresh({ generate: spindle.generate, prompt: (user,
   toast: (user, tone, title, message) => { spindle.toast[tone](message, { title, userId: user }); },
   changed: (user, state) => { spindle.sendToFrontend({ type: "keepWarm", state }, user); } });
 agent = new AgentBridge(spindle, guard, health, prompts);
-agent.register();
 function settings(user: string): Promise<Settings> {
   let current = settingsCache.get(user);
   if (!current) {
@@ -40,13 +39,29 @@ function settings(user: string): Promise<Settings> {
   }
   return current;
 }
-/** LumiBooks Cache Friendly mode checks for this endpoint. */
-spindle.rpcPool.sync("status", { version: 1 }, { requires: [] });
+const scopedRpc = !!spindle.host.capabilities["account-scoped-rpc-pool-v1"];
+const registered = new Set<string>();
+const noAccount = (error: unknown) => errorText(error).includes("Shared RPC requires an account context");
+/** Spindle selects the account from the current callback. Startup only reaches the owner. */
+function registerRpc(user?: string) {
+  if (user && (!scopedRpc || registered.has(user))) return;
+  try {
+    spindle.rpcPool.sync("status", { version: 1 }, { requires: [] });
+    // Allow discovery at startup. Wait for a host-supplied user before serving private data.
+    agent.register(scopedRpc ? user ?? null : undefined);
+    if (user || !scopedRpc) new CatBridge(spindle, guard, settings, plannedBreakEpoch).register(user);
+    if (user) registered.add(user);
+  } catch (error) {
+    // A system worker has no Shared RPC account. Native monitoring still works.
+    if (!noAccount(error)) throw error;
+  }
+}
+registerRpc();
 async function readLumiBooks<T>(endpoint: string): Promise<T | null> {
   try {
     return await spindle.rpcPool.read<T | null>(endpoint);
   } catch (error) {
-    if (/not registered/i.test(errorText(error))) return null;
+    if (noAccount(error) || /not registered/i.test(errorText(error))) return null;
     throw error;
   }
 }
@@ -70,9 +85,9 @@ function text(value: unknown): string {
   if (typeof value !== "string" || !value || value.length > 200) throw new Error("Invalid LumiCache request.");
   return value;
 }
-new CatBridge(spindle, guard, settings, plannedBreakEpoch).register();
 if (!spindle.host.capabilities["interceptor-context-v1"]) throw new Error("LumiCache requires a Lumiverse build with bound interceptor context.");
 if (!spindle.host.capabilities["uuid-v1"]) throw new Error("LumiCache requires a Lumiverse build with Spindle UUID support.");
+spindle.on("CHAT_SWITCHED", (_, user) => { if (user) registerRpc(user); });
 spindle.on("CHAT_DELETED", (event, user) => {
   const id = (event as { id?: unknown } | null)?.id;
   if (user && typeof id === "string") { guard.forget(user, id); autoRefresh.cancel(user, id); }
@@ -87,10 +102,13 @@ for (const name of ["MESSAGE_EDITED", "MESSAGE_SWIPED", "SWIPE_EDITED"] as const
   const { chatId, message } = event as { chatId?: unknown; message?: { id?: unknown } };
   if (user && typeof chatId === "string" && typeof message?.id === "string") guard.release(user, chatId, message.id);
 });
-spindle.on("GENERATION_STARTED", (event, user) => { if (user) { contexts.start(user, event); autoRefresh.interrupt(user, event.chatId); } });
+spindle.on("GENERATION_STARTED", (event, user) => {
+  if (user) { contexts.start(user, event); autoRefresh.interrupt(user, event.chatId); registerRpc(user); }
+});
 spindle.registerInterceptor(async (messages, context) => {
   const raw = context as HostContext;
   if (raw.isDryRun || raw.dryRun) return messages;
+  registerRpc(raw.userId);
   const config = await settings(raw.userId);
   const parameters = config.cacheTtl ? await cacheTtlParameters(raw, config) : undefined;
   let result = messages;
@@ -113,6 +131,7 @@ spindle.on("FRONTEND_SESSION_CLOSED", (event, user) => {
   if (user && typeof session === "string") guard.disconnect(user, session);
 });
 spindle.onFrontendMessage((raw, user, session) => {
+  if (user) registerRpc(user);
   if (!raw || typeof raw !== "object") return;
   const request = raw as { type: string; id: unknown; operation: string; input?: Record<string, unknown> };
   if (!session) return;

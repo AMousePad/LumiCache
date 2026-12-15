@@ -1,4 +1,5 @@
 import type { SpindleAPI } from "lumiverse-spindle-types";
+import { version } from "../spindle.json";
 import type { Guard } from "./guard";
 import type { HealthService } from "./health/service";
 import type { PromptStore, DiffInput } from "./prompt-store";
@@ -168,14 +169,15 @@ export class AgentBridge {
     return { chatId, coverage: COVERAGE, audit: health(cached?.audit), simulation: simulation ? { ...simulation,
       health: health(simulation.health), steps: simulation.steps.map(({ inputs: _inputs, timeline: _timeline, ...step }) => step), history: simulation.history.map(({ inputs: _inputs, timeline: _timeline, ...step }) => step) } : undefined };
   }
-  async request(requester: string, raw: unknown): Promise<unknown> {
+  async request(requester: string, raw: unknown, account?: string | null): Promise<unknown> {
     if (requester !== "lumiagent") throw new Error("Only LumiAgent may use this bridge.");
     if (!raw || typeof raw !== "object") throw new Error("Malformed cache bridge request.");
     const request = raw as Record<string, unknown>;
-    if (request.op === "describe") return { extension: { id: "lumicache", name: "LumiCache", version: "0.7.1" }, surfaces: [{ id: CACHE_SURFACE, label: "Cache diagnostics", scope: "global",
+    if (request.op === "describe") return { extension: { id: "lumicache", name: "LumiCache", version }, surfaces: [{ id: CACHE_SURFACE, label: "Cache diagnostics", scope: "global",
       description: "Read-only cache reports and live prefix checks by chat ID. Use inspect_cache for paged prompt diffs and run_cache_diagnostic to start or cancel an audit/simulation. Diagnostics do not prove provider cache hits. Sending decisions stay in LumiCache." },
       { id: DOCS_SURFACE, label: "LumiCache guide", scope: "global", description: "Read-only compact LLM docs. list_external for topics; read_external by topic ID. Monitoring, settings, health, simulation, tools and integrations." }] };
     const user = id(request.userId);
+    if (account !== undefined && user !== account) throw new Error("LumiAgent request does not match the active LumiCache account.");
     if (request.op === "system_prompt") return { text: "LumiCache: inspect_cache reads evidence; run_cache_diagnostic starts/cancels diagnostics (connected browser required). Guide: list_external(surface_id=\"lumicache_docs\"), read_external by topic ID. Stable prompts do not prove cache hits; only the user approves paused sends." };
     if (request.op === "check_write") return { ok: false, message: "Cache evidence is read-only. Use run_cache_diagnostic to request a new diagnostic." };
     if (request.op === "write_field") return { ok: false, error: "Cache evidence is read-only. Use run_cache_diagnostic to request a new diagnostic." };
@@ -225,11 +227,12 @@ export class AgentBridge {
       default: throw new Error("Unknown cache action. The bridge cannot approve sends, change monitoring or clear baselines.");
     }
   }
-  register() {
+  /** null permits only startup discovery. Legacy hosts have no account scope. */
+  register(account?: string | null) {
     this.api.rpcPool.handle("phoneline", async context => {
       if (context.requesterExtensionId !== "lumiagent") throw new Error("Only LumiAgent may use this bridge.");
       const request = await this.api.rpcPool.read("lumiagent.phoneline_request");
-      return this.request(context.requesterExtensionId, request);
+      return this.request(context.requesterExtensionId, request, account);
     }, { requires: BRIDGE_PERMISSIONS });
   }
 }

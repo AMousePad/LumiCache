@@ -3896,6 +3896,8 @@ ${entry.content ?? ""}`]);
   const old = group(before), next = group(after), names = new Map([...before.breakdown, ...after.breakdown].map((entry) => [entry.blockId || `${entry.type}:${entry.name}`, entry.name]));
   return [...new Set([...old.keys(), ...next.keys()])].filter((key) => stableJson(old.get(key)) !== stableJson(next.get(key))).map((key) => names.get(key) || key);
 }
+// spindle.json
+var version = "0.1.8";
 
 // src/agent-docs.ts
 var DOCS_SURFACE = "lumicache_docs";
@@ -4235,14 +4237,14 @@ class AgentBridge {
       history: simulation.history.map(({ inputs: _inputs, timeline: _timeline, ...step }) => step)
     } : undefined };
   }
-  async request(requester, raw) {
+  async request(requester, raw, account) {
     if (requester !== "lumiagent")
       throw new Error("Only LumiAgent may use this bridge.");
     if (!raw || typeof raw !== "object")
       throw new Error("Malformed cache bridge request.");
     const request = raw;
     if (request.op === "describe")
-      return { extension: { id: "lumicache", name: "LumiCache", version: "0.7.1" }, surfaces: [
+      return { extension: { id: "lumicache", name: "LumiCache", version }, surfaces: [
         {
           id: CACHE_SURFACE,
           label: "Cache diagnostics",
@@ -4252,6 +4254,8 @@ class AgentBridge {
         { id: DOCS_SURFACE, label: "LumiCache guide", scope: "global", description: "Read-only compact LLM docs. list_external for topics; read_external by topic ID. Monitoring, settings, health, simulation, tools and integrations." }
       ] };
     const user = id(request.userId);
+    if (account !== undefined && user !== account)
+      throw new Error("LumiAgent request does not match the active LumiCache account.");
     if (request.op === "system_prompt")
       return { text: 'LumiCache: inspect_cache reads evidence; run_cache_diagnostic starts/cancels diagnostics (connected browser required). Guide: list_external(surface_id="lumicache_docs"), read_external by topic ID. Stable prompts do not prove cache hits; only the user approves paused sends.' };
     if (request.op === "check_write")
@@ -4344,12 +4348,12 @@ class AgentBridge {
         throw new Error("Unknown cache action. The bridge cannot approve sends, change monitoring or clear baselines.");
     }
   }
-  register() {
+  register(account) {
     this.api.rpcPool.handle("phoneline", async (context) => {
       if (context.requesterExtensionId !== "lumiagent")
         throw new Error("Only LumiAgent may use this bridge.");
       const request = await this.api.rpcPool.read("lumiagent.phoneline_request");
-      return this.request(context.requesterExtensionId, request);
+      return this.request(context.requesterExtensionId, request, account);
     }, { requires: BRIDGE_PERMISSIONS });
   }
 }
@@ -4484,6 +4488,7 @@ class AutoRefresh {
 }
 
 // src/cat-bridge.ts
+import { AsyncLocalStorage } from "async_hooks";
 var CAT_EXTENSION = "another_one";
 var REQUEST = `${CAT_EXTENSION}.cache_request`;
 var POLICY = { requires: ["generation"] };
@@ -4494,7 +4499,6 @@ class CatBridge {
   guard;
   settings;
   epoch;
-  queue = [];
   controllers = new Map;
   lastBySlot = new Map;
   constructor(api, guard, settings, epoch) {
@@ -4503,29 +4507,27 @@ class CatBridge {
     this.settings = settings;
     this.epoch = epoch;
   }
-  register(drainMs = 50) {
-    this.api.rpcPool.handle("cat", async (ctx) => {
-      if (ctx.requesterExtensionId !== CAT_EXTENSION)
-        throw new Error("Unauthorized LumiCache caller.");
-      const request = await this.api.rpcPool.read(REQUEST);
-      if (!request || typeof request !== "object")
-        throw new Error("Invalid CAT cache request.");
-      this.queue.push(request);
-      return { accepted: true };
-    }, POLICY);
-    const timer = setInterval(() => this.drain(), drainMs);
-    timer.unref?.();
-    return this;
-  }
-  drain() {
-    for (const request of this.queue.splice(0)) {
+  register(account) {
+    const dispatch = AsyncLocalStorage.bind((request) => {
       if (request.op === "check")
         this.check(request);
       else if (request.op === "cancel")
         this.controllers.get(request.id)?.abort();
       else
         this.finish(request);
-    }
+    });
+    this.api.rpcPool.handle("cat", async (ctx) => {
+      if (ctx.requesterExtensionId !== CAT_EXTENSION)
+        throw new Error("Unauthorized LumiCache caller.");
+      const request = await this.api.rpcPool.read(REQUEST);
+      if (!request || typeof request !== "object")
+        throw new Error("Invalid CAT cache request.");
+      if (account !== undefined && request.op !== "cancel" && request.userId !== account) {
+        throw new Error("CAT request does not match the active LumiCache account.");
+      }
+      dispatch(request);
+      return { accepted: true };
+    }, POLICY);
   }
   generation(id) {
     return `cat:${id}`;
@@ -4590,7 +4592,6 @@ var autoRefresh = new AutoRefresh({
   }
 });
 agent = new AgentBridge(spindle, guard, health, prompts);
-agent.register();
 function settings(user) {
   let current = settingsCache.get(user);
   if (!current) {
@@ -4603,12 +4604,30 @@ function settings(user) {
   }
   return current;
 }
-spindle.rpcPool.sync("status", { version: 1 }, { requires: [] });
+var scopedRpc = !!spindle.host.capabilities["account-scoped-rpc-pool-v1"];
+var registered = new Set;
+var noAccount = (error) => errorText(error).includes("Shared RPC requires an account context");
+function registerRpc(user) {
+  if (user && (!scopedRpc || registered.has(user)))
+    return;
+  try {
+    spindle.rpcPool.sync("status", { version: 1 }, { requires: [] });
+    agent.register(scopedRpc ? user ?? null : undefined);
+    if (user || !scopedRpc)
+      new CatBridge(spindle, guard, settings, plannedBreakEpoch).register(user);
+    if (user)
+      registered.add(user);
+  } catch (error) {
+    if (!noAccount(error))
+      throw error;
+  }
+}
+registerRpc();
 async function readLumiBooks(endpoint) {
   try {
     return await spindle.rpcPool.read(endpoint);
   } catch (error) {
-    if (/not registered/i.test(errorText(error)))
+    if (noAccount(error) || /not registered/i.test(errorText(error)))
       return null;
     throw error;
   }
@@ -4634,11 +4653,14 @@ function text(value) {
     throw new Error("Invalid LumiCache request.");
   return value;
 }
-new CatBridge(spindle, guard, settings, plannedBreakEpoch).register();
 if (!spindle.host.capabilities["interceptor-context-v1"])
   throw new Error("LumiCache requires a Lumiverse build with bound interceptor context.");
 if (!spindle.host.capabilities["uuid-v1"])
   throw new Error("LumiCache requires a Lumiverse build with Spindle UUID support.");
+spindle.on("CHAT_SWITCHED", (_, user) => {
+  if (user)
+    registerRpc(user);
+});
 spindle.on("CHAT_DELETED", (event, user) => {
   const id = event?.id;
   if (user && typeof id === "string") {
@@ -4661,12 +4683,14 @@ spindle.on("GENERATION_STARTED", (event, user) => {
   if (user) {
     contexts.start(user, event);
     autoRefresh.interrupt(user, event.chatId);
+    registerRpc(user);
   }
 });
 spindle.registerInterceptor(async (messages, context) => {
   const raw = context;
   if (raw.isDryRun || raw.dryRun)
     return messages;
+  registerRpc(raw.userId);
   const config = await settings(raw.userId);
   const parameters = config.cacheTtl ? await cacheTtlParameters(raw, config) : undefined;
   let result = messages;
@@ -4700,6 +4724,8 @@ spindle.on("FRONTEND_SESSION_CLOSED", (event, user) => {
     guard.disconnect(user, session);
 });
 spindle.onFrontendMessage((raw, user, session) => {
+  if (user)
+    registerRpc(user);
   if (!raw || typeof raw !== "object")
     return;
   const request = raw;

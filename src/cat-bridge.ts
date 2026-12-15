@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { LlmMessageDTO, SpindleAPI } from "lumiverse-spindle-types";
 import type { Guard } from "./guard";
 import { connectionDispatch } from "./host-context";
@@ -16,30 +17,28 @@ type Api = Pick<SpindleAPI, "rpcPool" | "connections">;
 
 /** CAT streams through generate.rawStream, which skips the interceptor, so it hands prompts over here. */
 export class CatBridge {
-  private queue: CatRequest[] = [];
   private controllers = new Map<string, AbortController>();
   private lastBySlot = new Map<string, string>();
   constructor(private api: Api, private guard: Guard, private settings: (user: string) => Promise<Settings>,
     private epoch: (user: string, chatId: string) => Promise<string | null>) {}
-  register(drainMs = 50) {
+  register(account?: string) {
+    // A review can outlive the RPC handler. Run it in the registering user's
+    // callback context so reads, result publication and cleanup share that account.
+    const dispatch = AsyncLocalStorage.bind((request: CatRequest) => {
+      if (request.op === "check") void this.check(request);
+      else if (request.op === "cancel") this.controllers.get(request.id)?.abort();
+      else this.finish(request);
+    });
     this.api.rpcPool.handle("cat", async ctx => {
       if (ctx.requesterExtensionId !== CAT_EXTENSION) throw new Error("Unauthorized LumiCache caller.");
       const request = await this.api.rpcPool.read<CatRequest | null>(REQUEST);
       if (!request || typeof request !== "object") throw new Error("Invalid CAT cache request.");
-      this.queue.push(request);
+      if (account !== undefined && request.op !== "cancel" && request.userId !== account) {
+        throw new Error("CAT request does not match the active LumiCache account.");
+      }
+      dispatch(request);
       return { accepted: true };
     }, POLICY);
-    // A timer registered here runs outside the RPC permission scope, so work can outlive the handler.
-    const timer = setInterval(() => this.drain(), drainMs) as unknown as { unref?: () => void };
-    timer.unref?.();
-    return this;
-  }
-  drain() {
-    for (const request of this.queue.splice(0)) {
-      if (request.op === "check") void this.check(request);
-      else if (request.op === "cancel") this.controllers.get(request.id)?.abort();
-      else this.finish(request);
-    }
   }
   private generation(id: string) { return `cat:${id}`; }
   private publish(id: string, value: unknown) { this.api.rpcPool.sync(`cat_result.${id}`, value, POLICY); }
