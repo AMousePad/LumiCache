@@ -8,13 +8,11 @@ import { renderPrompt, renderTurnDiff } from "./diff";
 import { isProblem, KIND_LABELS, renderTimeline, turnName, type TimelineView } from "./timeline";
 import { simulate } from "./simulation";
 import { AutoHealth, healthKey } from "./auto-health";
+import { SOURCE_EVENTS, SourceChanges } from "./source-events";
 import { actionable, filtered, healthPill, renderFindings } from "./findings";
 import { icon } from "./icons";
 import { readComposition } from "./composition";
 
-const SOURCE_EVENTS = ["SETTINGS_UPDATED", "PRESET_CHANGED", "PRESET_DELETED", "PRESET_PROFILE_CHANGED", "CONNECTION_PROFILE_LOADED", "MAIN_API_CHANGED",
-  "WORLD_BOOK_CHANGED", "WORLD_BOOK_LIBRARY_CHANGED", "WORLD_BOOK_DELETED", "WORLD_BOOK_ENTRY_CHANGED", "WORLD_BOOK_ENTRY_DELETED", "SPINDLE_BATCH_CHANGED", "CHARACTER_EDITED", "CHARACTER_LIBRARY_CHANGED", "PERSONA_CHANGED",
-  "REGEX_SCRIPT_CHANGED", "REGEX_SCRIPT_DELETED", "MESSAGE_SENT", "MESSAGE_EDITED", "MESSAGE_DELETED", "MESSAGE_SWIPED", "SWIPE_EDITED", "CHAT_CHANGED", "GENERATION_BREAKDOWN_READY"];
 type Page = "health" | "simulation";
 const LUMIAGENT_URL = "https://github.com/AMousePad/LumiAgent";
 const TEST_LABELS = ["Reference", "Regenerate", "New turn"];
@@ -100,6 +98,9 @@ export class HealthPanel {
   private started = false;
   private liveBusy = false;
   private reviewBusy = false;
+  private visible = true;
+  private reconnected = false;
+  private changes = new SourceChanges();
   private lastKey = "";
   private page: Page = "health";
   private lane: "steps" | "history" = "steps";
@@ -113,7 +114,7 @@ export class HealthPanel {
   readonly auto: AutoHealth;
   constructor(private ctx: SpindleFrontendContext, private bridge: Bridge, private input: () => AuditInput | null, private composition = readComposition) {
     this.auto = new AutoHealth({ input, check: async value => bridge.call("audit", { ...value, composition: await this.composition() }),
-      result: (report, value) => { this.report = report; this.reportKey = healthKey(value); this.auditError = ""; },
+      result: (report, value) => { this.report = report; this.reportKey = healthKey(value); this.auditError = ""; this.reconnected = false; },
       error: error => { this.auditError = errorText(error); },
       changed: () => { if (this.page === "health") this.render(); } });
     this.unsubscribe.push(ctx.onBackendMessage(raw => {
@@ -127,15 +128,18 @@ export class HealthPanel {
     if (this.started) return; this.started = true;
     this.unsubscribe.push(this.ctx.state!.subscribe("chat.active", () => { this.liveBusy = false; this.reviewBusy = false; this.sync(); }));
     for (const name of SOURCE_EVENTS) this.unsubscribe.push(this.ctx.events.on(name, payload => {
-      const chat = (payload as { chatId?: string; chat_id?: string } | null)?.chatId ?? (payload as { chat_id?: string } | null)?.chat_id;
-      if (chat && chat !== this.input()?.chatId) return;
+      if (!this.changes.affects(name, payload, this.input()?.chatId)) return;
       this.auto.sync(); this.auto.invalidate();
     }));
     this.unsubscribe.push(this.ctx.events.on("GENERATION_STARTED", payload => { if (this.currentEvent(payload)) this.setLive(true); }));
     for (const name of ["GENERATION_ENDED", "GENERATION_STOPPED"]) this.unsubscribe.push(this.ctx.events.on(name, payload => {
       if (this.currentEvent(payload)) { this.setLive(false); this.auto.invalidate(); }
     }));
-    this.unsubscribe.push(this.ctx.events.on("CONNECTED", () => this.auto.invalidate()));
+    this.unsubscribe.push(this.ctx.events.on("CONNECTED", () => {
+      // A check can take over a minute on a large chat, so an unstable connection must not start one each time it returns.
+      if (this.reconnected || !this.currentReport()) return;
+      this.reconnected = true; this.render();
+    }));
     this.sync();
   }
   configure(settings: Settings, toggle: (category: Classification) => void) {
@@ -147,10 +151,14 @@ export class HealthPanel {
   }
   setSaving(value: boolean) { this.savingSettings=value; this.render(); }
   private currentEvent(payload: unknown) { const id = (payload as { chatId?: string } | null)?.chatId; return !id || id === this.input()?.chatId; }
-  sync() { this.auto.suspend(this.liveBusy || this.reviewBusy || !!this.runningChat); this.auto.sync(); this.render(); }
-  setLive(value: boolean) { if (value === this.liveBusy) return; this.liveBusy = value; this.auto.suspend(value || this.reviewBusy || !!this.runningChat); this.render(); }
-  setReview(value: boolean) { if (value === this.reviewBusy) return; this.reviewBusy = value; this.auto.suspend(value || this.liveBusy || !!this.runningChat); this.render(); }
-  show(page: Page) { if (this.page !== page) { this.page = page; this.render(); } }
+  private currentReport() { return this.reportKey === healthKey(this.input()) ? this.report : undefined; }
+  /** Each check builds the whole prompt, so automatic ones wait until someone can see the result. */
+  private hold() { this.auto.suspend(this.liveBusy || this.reviewBusy || !!this.runningChat || !this.visible || this.page !== "health"); }
+  setVisible(value: boolean) { if (value === this.visible) return; this.visible = value; this.hold(); }
+  sync() { this.hold(); this.auto.sync(); this.render(); }
+  setLive(value: boolean) { if (value === this.liveBusy) return; this.liveBusy = value; this.hold(); this.render(); }
+  setReview(value: boolean) { if (value === this.reviewBusy) return; this.reviewBusy = value; this.hold(); this.render(); }
+  show(page: Page) { if (this.page !== page) { this.page = page; this.hold(); this.render(); } }
   private empty(title: string, text?: string, type: "shield" | "play" = "shield") {
     const box = el("div", "lc-empty"); box.append(icon(type, "lc-empty-icon"), el("h3", "", title)); if (text) box.append(el("p", "lc-muted", text)); return box;
   }
@@ -159,7 +167,7 @@ export class HealthPanel {
   }
   render() {
     if (this.disposed) return;
-    const key = healthKey(this.input()); if (key !== this.lastKey) { this.lastKey = key; this.auditError = ""; this.error = ""; }
+    const key = healthKey(this.input()); if (key !== this.lastKey) { this.lastKey = key; this.reconnected = false; this.auditError = ""; this.error = ""; }
     const parent = this.root.closest<HTMLElement>(".lc-content"), scroll = parent?.scrollTop;
     const focused = this.root.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.focus : undefined;
     this.root.replaceChildren();
@@ -174,7 +182,7 @@ export class HealthPanel {
     if (focused) this.root.querySelector<HTMLElement>(`[data-focus="${focused}"]`)?.focus({ preventScroll: true });
   }
   private renderHealth() {
-    const report = this.reportKey === healthKey(this.input()) ? this.report : undefined;
+    const report = this.currentReport();
     const toolbar = el("div", "lc-section-toolbar");
     if (report) toolbar.append(healthPill(actionable(report.findings), this.auto.stale, this.settings.hiddenCategories, category => {
       if (this.toggleCategory) this.toggleCategory(category);
@@ -196,6 +204,7 @@ export class HealthPanel {
       const skeleton = el("div", "lc-skeleton"); skeleton.setAttribute("aria-hidden", "true");
       for (let i = 0; i < 3; i++) skeleton.append(el("div")); this.root.append(skeleton);
     }
+    if (this.reconnected && report && !this.auto.stale) this.root.append(el("p", "lc-inline-status", "The connection dropped after this check. Refresh if you changed anything meanwhile."));
     if ((this.liveBusy || this.reviewBusy) && report) this.root.append(el("p", "lc-inline-status", "Updates after generation finishes."));
   }
   private renderSimulation() {
@@ -265,9 +274,9 @@ export class HealthPanel {
     openTurnModal(this.ctx, this.bridge, { row, before: before?.snapshot, after: steps[index].snapshot, tolerated: !!steps[index].timeline?.tolerated, notes });
   }
   private async begin(input: AuditInput) {
-    this.runningChat = input.chatId; this.auto.suspend(true); this.error = ""; this.status = "Preparing simulation…"; this.render(); await this.auto.idle();
+    this.runningChat = input.chatId; this.hold(); this.error = ""; this.status = "Preparing simulation…"; this.render(); await this.auto.idle();
   }
-  private end() { this.runningChat = undefined; this.ticket = undefined; this.auto.suspend(this.liveBusy || this.reviewBusy); this.render(); }
+  private end() { this.runningChat = undefined; this.ticket = undefined; this.hold(); this.render(); }
   private setSimulation(result: SimulationReport, input: AuditInput) { this.simulation = result; this.simulationKey = healthKey(input); const tests = simulationTests(result), first = tests.find(test => testState(test.step) === "broken") ?? tests.find(test => testState(test.step) === "allowed") ?? tests[0]; this.lane = first?.lane ?? "steps"; this.step = first?.index ?? 0; }
   private async runFromAgent(id: string) {
     let claimed = false, ownsRun = false, kind: "audit" | "simulation" | undefined;

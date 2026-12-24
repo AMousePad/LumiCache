@@ -29,6 +29,11 @@ export function setup(ctx: SpindleFrontendContext): () => void {
     const chatId = chat(); if (!chatId) return null;
     const connectionId = ctx.connections?.getActive?.().activeProfileId; return { chatId, ...(connectionId ? { connectionId } : {}) };
   });
+  // The host reports a pinned drawer as closed, so watch the tab itself. A closed drawer sits off-screen.
+  let onScreen = typeof IntersectionObserver === "undefined";
+  const updateVisibility = () => health.setVisible(onScreen && !document.hidden && selected !== "check");
+  const screen = onScreen ? undefined : new IntersectionObserver(entries => { onScreen = entries.at(-1)!.isIntersecting; updateVisibility(); });
+  screen?.observe(root); document.addEventListener("visibilitychange", updateVisibility); updateVisibility();
   const buttons = new Map<string, HTMLButtonElement>();
   for (const [id, label, symbol] of [["health", "Health", "shield"], ["simulation", "Simulation", "play"], ["check", "Cache Diff", "diff"]] as const) {
     const control = button(label, () => { selected = id; render(); content.scrollTop = 0; }, "lc-tab"); control.prepend(icon(symbol));
@@ -127,6 +132,7 @@ export function setup(ctx: SpindleFrontendContext): () => void {
       void save({hiddenCategories:hidden.includes(category)?hidden.filter(c=>c!==category):[...hidden,category]});
     });
     health.setReview(!!view?.check && ["waiting", "allowed"].includes(view.check.status));
+    updateVisibility();
     if (selected === "check") { content.replaceChildren(renderLive()); inspectors.get("live")?.view.attached(); }
     else { health.show(selected); if (content.firstChild !== health.root) content.replaceChildren(health.root); }
     tab.setBadge(view?.settings.mode === "off" ? "off" : view?.check?.comparison.kind === "break" && !view.check.policy?.accepted ? "!" : null);
@@ -179,5 +185,5 @@ export function setup(ctx: SpindleFrontendContext): () => void {
     void bridge.call("agentPresence", { ...(chatId ? { chatId } : {}), ...(connectionId ? { connectionId } : {}) }).catch(() => {});
   };
   const presenceTimer = setInterval(presence, 20_000); presence(); render(); void load(); health.start();
-  return () => { closeTurnModal(); for (const { view } of inspectors.values()) view.dispose(); clearInterval(presenceTimer); void bridge.call("agentPresence", { offline: true }).catch(() => {}); disposed = true; revision++; for (const off of unsubs) off(); closeModal(); health.dispose(); warm.dispose(); bridge.dispose(); tab.destroy(); removeStyle(); };
+  return () => { screen?.disconnect(); document.removeEventListener("visibilitychange", updateVisibility); closeTurnModal(); for (const { view } of inspectors.values()) view.dispose(); clearInterval(presenceTimer); void bridge.call("agentPresence", { offline: true }).catch(() => {}); disposed = true; revision++; for (const off of unsubs) off(); closeModal(); health.dispose(); warm.dispose(); bridge.dispose(); tab.destroy(); removeStyle(); };
 }

@@ -110,6 +110,20 @@ describe("Keep Cache Warm", () => {
     idle.dismiss(); idle.dispose();
   });
 });
+describe("automatic health checks", () => {
+  test("wait for the tab to be on screen in a visible page", async () => {
+    const saved = globalThis.IntersectionObserver; let see = (_visible: boolean) => {}, target: unknown;
+    globalThis.IntersectionObserver = class { constructor(fn: (entries: { isIntersecting: boolean }[]) => void) { see = value => fn([{ isIntersecting: value }]); } observe(node: unknown) { target = node; } disconnect() {} } as unknown as typeof IntersectionObserver;
+    let hidden = false; Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    const ui = fixture({ settings: { mode: "warn" }, check: null, hasBaseline: false, canDecide: false });
+    const audits = () => ui.requests.filter(request => request.operation === "audit").length;
+    try {
+      expect(target).toBe(ui.root.querySelector(".lc-root")); await Bun.sleep(900); expect(audits()).toBe(0);
+      hidden = true; see(true); await Bun.sleep(900); expect(audits()).toBe(0);
+      hidden = false; document.dispatchEvent(new window.Event("visibilitychange") as unknown as Event); await Bun.sleep(1000); expect(audits()).toBe(1);
+    } finally { ui.dispose(); globalThis.IntersectionObserver = saved; delete (document as unknown as { hidden?: boolean }).hidden; }
+  });
+});
 describe("review UI", () => {
   test("Health is the default tab; keyboard navigation selects separate Simulation and Cache Diff panels", async () => {
     const ui = fixture({ settings: { mode: "pause" }, check: null, hasBaseline: false, canDecide: false }); await flush();

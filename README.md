@@ -50,6 +50,8 @@ To configure acceptable cache breaking, open the settings, edit your policy, the
 
 Shows items that might warrant some investigation! This is not an exhaustive list, but should help to get you started on the basic issues! Go to the next section after this one for simulations to catch the rest.
 
+Checks run on their own while the Health tab is open. Each one builds your full prompt, so nothing runs while the tab is closed or hidden.
+
 ![1793786278516](image/README/1793786278516.png)
 
 Depth mutable items mean items that always break cache at a certain depth in your prompt. Ideally, this is a low depth! It's up to you to deem what is acceptable.

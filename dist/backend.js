@@ -3577,6 +3577,7 @@ var init_memory = __esm(() => {
 
 // src/health/service.ts
 import { createHash as createHash5 } from "crypto";
+import { isDeepStrictEqual } from "util";
 function signature(value) {
   return createHash5("sha256").update(stableJson(value)).digest("hex");
 }
@@ -3594,6 +3595,7 @@ class HealthService {
   settings;
   jobs = new Map;
   preparing = new Set;
+  audits = new Set;
   constructor(api, busy, progress, settings = async () => DEFAULT_SETTINGS) {
     this.api = api;
     this.busy = busy;
@@ -3615,10 +3617,21 @@ class HealthService {
     };
     return this.api.generate.dryRun(input, user);
   }
+  auditPreview(user, sources) {
+    for (const running of this.audits)
+      if (running.user === user && isDeepStrictEqual(running.sources, sources))
+        return running.preview;
+    const entry = { user, sources, preview: this.preview(user, sources) }, done = () => {
+      this.audits.delete(entry);
+    };
+    this.audits.add(entry);
+    entry.preview.then(done, done);
+    return entry.preview;
+  }
   async audit(user, input) {
     this.assertIdle(user, input.chatId);
     const sources = await collectSources(this.api, user, input);
-    const preview = await this.preview(user, sources);
+    const preview = await this.auditPreview(user, sources);
     const messages = sources.messages ?? [];
     const latest = [...messages].reverse().find((message) => !message.is_user && message.content);
     const usage = latest ? reportedUsage(await this.api.generate.getBreakdown(latest.id, user), latest.id) : undefined;
@@ -4006,7 +4019,7 @@ Health category filters (risk/issue/depth) affect display only. They do not chan
     {
       id: "health",
       label: "Health findings and cache-friendly edits",
-      text: `Health automatically rechecks the active chat/connection after relevant settings/content changes and completed generations; Refresh runs it again. Checks wait while generation, review or simulation is active. It scans effective preset blocks, enabled world info, character/persona text, included history, prompt regex and Compose selections/filters, then uses a native assembly preview for clipping/depth evidence.
+      text: `While its tab is visible, Health rechecks the active chat/connection after relevant changes and completed generations; Refresh reruns it. No report means no check ran: start an audit. Checks wait while generation, review or simulation is active. It scans effective preset blocks, enabled world info, character/persona text, included history, prompt regex and Compose selections/filters, then uses a native assembly preview for clipping/depth evidence.
 Findings identify source/group/item, evidence, explanation and suggestion. Issue=known changing behavior; risk=depends on runtime values; Variabled=a conditional checking a variable or preset setting ({{var::name}}) with no sign that it changes on its own, stable until it is changed, and it never makes dependent text a risk; fixed values such as {{char}}, {{scenario}}, {{description}} and {{groupCardMode}} are not flagged, except that card fields follow the focused character in swap-mode group chats; Depth Mutable=in-history insertion compared with your depth/token limits. Expand groups/items; pill buttons filter categories. Read unknown/incomplete/omitted findings as coverage limits, not a clean bill of health.
 Cache lifetime is pinned first: an issue for Anthropic or NanoGPT Claude connections at 5 minutes (fix in connection settings); a risk for other short-lived providers unless cacheTtl sets it; warming needs an interval under the lifetime.
 Typical causes: random/time/history-dependent macros or conditions; keyword/vector lore activation; moving depth injections; prompt regex changing earlier text; Compose transformations; history clipping or over-budget fixed content; connection/model changes. Missing cache-friendly memory management produces a LumiBooks recommendation when its absence is established. Cache-read/write usage is reported when saved provider metadata supplies it, separately from predicted risk.

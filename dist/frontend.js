@@ -1499,6 +1499,55 @@ class AutoHealth {
   }
 }
 
+// src/ui/source-events.ts
+var SOURCE_EVENTS = [
+  "SETTINGS_UPDATED",
+  "PRESET_CHANGED",
+  "PRESET_DELETED",
+  "PRESET_PROFILE_CHANGED",
+  "CONNECTION_PROFILE_LOADED",
+  "MAIN_API_CHANGED",
+  "WORLD_BOOK_CHANGED",
+  "WORLD_BOOK_LIBRARY_CHANGED",
+  "WORLD_BOOK_DELETED",
+  "WORLD_BOOK_ENTRY_CHANGED",
+  "WORLD_BOOK_ENTRY_DELETED",
+  "SPINDLE_BATCH_CHANGED",
+  "CHARACTER_EDITED",
+  "CHARACTER_LIBRARY_CHANGED",
+  "PERSONA_CHANGED",
+  "REGEX_SCRIPT_CHANGED",
+  "REGEX_SCRIPT_DELETED",
+  "MESSAGE_SENT",
+  "MESSAGE_EDITED",
+  "MESSAGE_DELETED",
+  "MESSAGE_SWIPED",
+  "SWIPE_EDITED",
+  "CHAT_CHANGED",
+  "GENERATION_BREAKDOWN_READY"
+];
+
+class SourceChanges {
+  scripts = new Map;
+  affects(name, payload, activeChat) {
+    const event = payload, chat = event?.chatId ?? event?.chat_id ?? event?.chat?.id;
+    if (chat && chat !== activeChat)
+      return false;
+    return name !== "REGEX_SCRIPT_CHANGED" || this.scriptChanged(event);
+  }
+  scriptChanged(event) {
+    const script = event?.script;
+    if (!event?.id || !script)
+      return true;
+    const { regex_performance: flag, ...metadata } = script.metadata ?? {};
+    const content = JSON.stringify({ ...script, metadata }), previous = this.scripts.get(event.id);
+    this.scripts.set(event.id, content);
+    if (previous !== undefined)
+      return previous !== content;
+    return !flag || flag.version !== script.updated_at;
+  }
+}
+
 // src/ui/icons.ts
 var paths = {
   shield: '<path d="m12 3 8 4v5c0 5-8 9-8 9S4 17 4 12V7l8-4Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
@@ -1692,32 +1741,6 @@ function renderFindings(rows, open) {
 }
 
 // src/ui/health.ts
-var SOURCE_EVENTS = [
-  "SETTINGS_UPDATED",
-  "PRESET_CHANGED",
-  "PRESET_DELETED",
-  "PRESET_PROFILE_CHANGED",
-  "CONNECTION_PROFILE_LOADED",
-  "MAIN_API_CHANGED",
-  "WORLD_BOOK_CHANGED",
-  "WORLD_BOOK_LIBRARY_CHANGED",
-  "WORLD_BOOK_DELETED",
-  "WORLD_BOOK_ENTRY_CHANGED",
-  "WORLD_BOOK_ENTRY_DELETED",
-  "SPINDLE_BATCH_CHANGED",
-  "CHARACTER_EDITED",
-  "CHARACTER_LIBRARY_CHANGED",
-  "PERSONA_CHANGED",
-  "REGEX_SCRIPT_CHANGED",
-  "REGEX_SCRIPT_DELETED",
-  "MESSAGE_SENT",
-  "MESSAGE_EDITED",
-  "MESSAGE_DELETED",
-  "MESSAGE_SWIPED",
-  "SWIPE_EDITED",
-  "CHAT_CHANGED",
-  "GENERATION_BREAKDOWN_READY"
-];
 var LUMIAGENT_URL = "https://github.com/AMousePad/LumiAgent";
 var TEST_LABELS = ["Reference", "Regenerate", "New turn"];
 var testState = (step) => step.comparison.kind !== "break" ? "held" : step.timeline?.tolerated ? "allowed" : "broken";
@@ -1833,6 +1856,9 @@ class HealthPanel {
   started = false;
   liveBusy = false;
   reviewBusy = false;
+  visible = true;
+  reconnected = false;
+  changes = new SourceChanges;
   lastKey = "";
   page = "health";
   lane = "steps";
@@ -1856,6 +1882,7 @@ class HealthPanel {
         this.report = report;
         this.reportKey = healthKey(value);
         this.auditError = "";
+        this.reconnected = false;
       },
       error: (error) => {
         this.auditError = errorText(error);
@@ -1887,8 +1914,7 @@ class HealthPanel {
     }));
     for (const name of SOURCE_EVENTS)
       this.unsubscribe.push(this.ctx.events.on(name, (payload) => {
-        const chat = payload?.chatId ?? payload?.chat_id;
-        if (chat && chat !== this.input()?.chatId)
+        if (!this.changes.affects(name, payload, this.input()?.chatId))
           return;
         this.auto.sync();
         this.auto.invalidate();
@@ -1904,7 +1930,12 @@ class HealthPanel {
           this.auto.invalidate();
         }
       }));
-    this.unsubscribe.push(this.ctx.events.on("CONNECTED", () => this.auto.invalidate()));
+    this.unsubscribe.push(this.ctx.events.on("CONNECTED", () => {
+      if (this.reconnected || !this.currentReport())
+        return;
+      this.reconnected = true;
+      this.render();
+    }));
     this.sync();
   }
   configure(settings, toggle) {
@@ -1925,8 +1956,20 @@ class HealthPanel {
     const id = payload?.chatId;
     return !id || id === this.input()?.chatId;
   }
+  currentReport() {
+    return this.reportKey === healthKey(this.input()) ? this.report : undefined;
+  }
+  hold() {
+    this.auto.suspend(this.liveBusy || this.reviewBusy || !!this.runningChat || !this.visible || this.page !== "health");
+  }
+  setVisible(value) {
+    if (value === this.visible)
+      return;
+    this.visible = value;
+    this.hold();
+  }
   sync() {
-    this.auto.suspend(this.liveBusy || this.reviewBusy || !!this.runningChat);
+    this.hold();
     this.auto.sync();
     this.render();
   }
@@ -1934,19 +1977,20 @@ class HealthPanel {
     if (value === this.liveBusy)
       return;
     this.liveBusy = value;
-    this.auto.suspend(value || this.reviewBusy || !!this.runningChat);
+    this.hold();
     this.render();
   }
   setReview(value) {
     if (value === this.reviewBusy)
       return;
     this.reviewBusy = value;
-    this.auto.suspend(value || this.liveBusy || !!this.runningChat);
+    this.hold();
     this.render();
   }
   show(page) {
     if (this.page !== page) {
       this.page = page;
+      this.hold();
       this.render();
     }
   }
@@ -1968,6 +2012,7 @@ class HealthPanel {
     const key = healthKey(this.input());
     if (key !== this.lastKey) {
       this.lastKey = key;
+      this.reconnected = false;
       this.auditError = "";
       this.error = "";
     }
@@ -1993,7 +2038,7 @@ class HealthPanel {
       this.root.querySelector(`[data-focus="${focused}"]`)?.focus({ preventScroll: true });
   }
   renderHealth() {
-    const report = this.reportKey === healthKey(this.input()) ? this.report : undefined;
+    const report = this.currentReport();
     const toolbar = el("div", "lc-section-toolbar");
     if (report)
       toolbar.append(healthPill(actionable(report.findings), this.auto.stale, this.settings.hiddenCategories, (category) => {
@@ -2036,6 +2081,8 @@ class HealthPanel {
         skeleton.append(el("div"));
       this.root.append(skeleton);
     }
+    if (this.reconnected && report && !this.auto.stale)
+      this.root.append(el("p", "lc-inline-status", "The connection dropped after this check. Refresh if you changed anything meanwhile."));
     if ((this.liveBusy || this.reviewBusy) && report)
       this.root.append(el("p", "lc-inline-status", "Updates after generation finishes."));
   }
@@ -2164,7 +2211,7 @@ ${String(message.content)}`).join(`
   }
   async begin(input) {
     this.runningChat = input.chatId;
-    this.auto.suspend(true);
+    this.hold();
     this.error = "";
     this.status = "Preparing simulation…";
     this.render();
@@ -2173,7 +2220,7 @@ ${String(message.content)}`).join(`
   end() {
     this.runningChat = undefined;
     this.ticket = undefined;
-    this.auto.suspend(this.liveBusy || this.reviewBusy);
+    this.hold();
     this.render();
   }
   setSimulation(result, input) {
@@ -2435,6 +2482,15 @@ function setup(ctx) {
     const connectionId = ctx.connections?.getActive?.().activeProfileId;
     return { chatId, ...connectionId ? { connectionId } : {} };
   });
+  let onScreen = typeof IntersectionObserver === "undefined";
+  const updateVisibility = () => health.setVisible(onScreen && !document.hidden && selected !== "check");
+  const screen = onScreen ? undefined : new IntersectionObserver((entries) => {
+    onScreen = entries.at(-1).isIntersecting;
+    updateVisibility();
+  });
+  screen?.observe(root);
+  document.addEventListener("visibilitychange", updateVisibility);
+  updateVisibility();
   const buttons = new Map;
   for (const [id, label, symbol] of [["health", "Health", "shield"], ["simulation", "Simulation", "play"], ["check", "Cache Diff", "diff"]]) {
     const control = button(label, () => {
@@ -2611,6 +2667,7 @@ function setup(ctx) {
         save({ hiddenCategories: hidden.includes(category) ? hidden.filter((c) => c !== category) : [...hidden, category] });
       });
     health.setReview(!!view?.check && ["waiting", "allowed"].includes(view.check.status));
+    updateVisibility();
     if (selected === "check") {
       content.replaceChildren(renderLive());
       inspectors.get("live")?.view.attached();
@@ -2747,6 +2804,8 @@ function setup(ctx) {
   load();
   health.start();
   return () => {
+    screen?.disconnect();
+    document.removeEventListener("visibilitychange", updateVisibility);
     closeTurnModal();
     for (const { view } of inspectors.values())
       view.dispose();

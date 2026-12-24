@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { ChatDTO, DryRunResultDTO, LlmMessageDTO, SpindleAPI } from "lumiverse-spindle-types";
 import { compare, snapshot, stableJson } from "../compare";
 import { DEFAULT_SETTINGS, errorText, type Comparison, type InspectionContext, type Settings, type Snapshot } from "../shared";
@@ -34,6 +35,7 @@ function withCacheTtl(report: HealthReport, sources: Sources, settings: Settings
 export class HealthService {
   private jobs = new Map<string, Job>();
   private preparing = new Set<string>();
+  private audits = new Set<{ user: string; sources: Sources; preview: Promise<PreparedPreview> }>();
   constructor(private api: SpindleAPI, private busy: (user: string, chat: string) => boolean,
     private progress: (user: string, session: string, completed: number, name: string) => void,
     private settings: (user: string) => Promise<Settings> = async () => DEFAULT_SETTINGS) {}
@@ -43,10 +45,17 @@ export class HealthService {
       presetId: sources.preset?.id, generationType, includeRequestMessages: true };
     return this.api.generate.dryRun(input, user);
   }
+  /** Two browsers, or a retry after a timeout, can ask for the same slow preview. Changed sources still get their own. */
+  private auditPreview(user: string, sources: Sources): Promise<PreparedPreview> {
+    for (const running of this.audits) if (running.user === user && isDeepStrictEqual(running.sources, sources)) return running.preview;
+    const entry = { user, sources, preview: this.preview(user, sources) }, done = () => { this.audits.delete(entry); };
+    this.audits.add(entry); entry.preview.then(done, done);
+    return entry.preview;
+  }
   async audit(user: string, input: AuditInput): Promise<HealthReport> {
     this.assertIdle(user, input.chatId);
     const sources = await collectSources(this.api, user, input);
-    const preview = await this.preview(user, sources);
+    const preview = await this.auditPreview(user, sources);
     const messages = sources.messages ?? [];
     const latest = [...messages].reverse().find(message => !message.is_user && message.content);
     const usage = latest ? reportedUsage(await this.api.generate.getBreakdown(latest.id, user), latest.id) : undefined;

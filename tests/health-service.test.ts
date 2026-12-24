@@ -8,7 +8,7 @@ function fixture() {
   const data = sources(); data.lore = [{ bookId: "book", bookName: "Lore", scope: "Character", entry: entry() }];
   const chats = new Map<string, any>([["source", structuredClone(data.chat)]]);
   const messages = new Map<string, any[]>([["source", ["Hello", "First question", "First reply", "Second question", "Second reply"].map((content, i) => ({ id: `m${i}`, content, name: "Fixture", is_user: i % 2 === 1, extra: {}, index_in_chat: i }))]]);
-  let calls = 0, failAt = -1, failCleanup = false, changeRegenerate = false, progressHook = (_completed: number) => {};
+  let calls = 0, failAt = -1, failCleanup = false, changeRegenerate = false, held: Promise<void> | undefined, progressHook = (_completed: number) => {};
   const mutations: string[] = [], seen: { type: string; last: string }[] = [], updates: { id: string; patch: any }[] = [];
   const api = {
     chats: { get: async (id: string, user: string) => user === "user" ? structuredClone(chats.get(id) ?? null) : null,
@@ -24,6 +24,7 @@ function fixture() {
     regex_scripts: { getActive: async () => [] },
     generate: { dryRun: async (input: any) => {
       calls++; if (calls === failAt) throw new Error("Preview failed");
+      await held;
       const history = messages.get(input.chatId)!;
       seen.push({ type: input.generationType, last: history.at(-1)?.content });
       const content = changeRegenerate && input.generationType === "regenerate" ? "Stable system\nA new random value" : "Stable system";
@@ -51,7 +52,8 @@ function fixture() {
     return ticket;
   };
   const audio = (id: string) => { messages.get(id)![1].extra = { attachments: [{ type: "audio", image_id: "voice" }] }; };
-  return { service, setup, branch, audio, updates, chats, messages, mutations, seen, breakRegenerate: () => { changeRegenerate = true; }, calls: () => calls, failAt: (value: number) => { failAt = value; }, failCleanup: () => { failCleanup = true; },
+  const hold = () => { let open = () => {}; held = new Promise(resolve => { open = resolve; }); return () => { held = undefined; open(); }; };
+  return { service, hold, setup, branch, audio, updates, chats, messages, mutations, seen, breakRegenerate: () => { changeRegenerate = true; }, calls: () => calls, failAt: (value: number) => { failAt = value; }, failCleanup: () => { failCleanup = true; },
     progress: (hook: (completed: number) => void) => { progressHook = hook; } };
 }
 test("future turns compare against the prompt behind the latest reply, without touching source history", async () => {
@@ -133,4 +135,19 @@ test("cancelling a running simulation retains completed previews and removes its
   const report = await f.service.run("user", "session", ticket.id, "copy");
   expect(report.complete).toBe(false); expect(report.error).toContain("cancelled"); expect(report.steps.length).toBeLessThan(3);
   expect(f.chats.has("copy")).toBe(false); expect(f.chats.has("source")).toBe(true);
+});
+test("identical audits in flight share one preview, and a changed chat gets its own", async () => {
+  const f = fixture(), input = { chatId: "source", connectionId: "connection" };
+  const gate = f.hold();
+  const first = f.service.audit("user", input), second = f.service.audit("user", input); await Bun.sleep(5); expect(f.calls()).toBe(1);
+  f.messages.get("source")![4].content = "Edited reply";
+  const third = f.service.audit("user", input); await Bun.sleep(5); expect(f.calls()).toBe(2);
+  gate(); await Promise.all([first, second, third]);
+  await f.service.audit("user", input); expect(f.calls()).toBe(3);
+});
+test("a failed shared preview is not reused", async () => {
+  const f = fixture(), input = { chatId: "source", connectionId: "connection" }; f.failAt(1);
+  const results = await Promise.allSettled([f.service.audit("user", input), f.service.audit("user", input)]);
+  expect(results.map(result => result.status)).toEqual(["rejected", "rejected"]);
+  await f.service.audit("user", input); expect(f.calls()).toBe(2);
 });
